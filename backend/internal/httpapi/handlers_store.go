@@ -367,9 +367,7 @@ func (a *API) handleCachedImage(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, e.Path())
 }
 
-// handleStoreHome 首页一次性数据：板块树、商品数、上游配置状态、最后同步时间、
-// 等级折扣、公告与当前用户。前端 SPA 只需一次请求即可渲染首页。
-func (a *API) handleStoreHome(w http.ResponseWriter, r *http.Request) {
+func buildStoreHomePayload(r *http.Request) (map[string]any, []model.StoreBoard) {
 	normal, popup := store.PublicAnnouncements()
 	user := sessionUser(r)
 	discount := 1.0
@@ -384,7 +382,8 @@ func (a *API) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 	}
 	boards := store.StoreBoards()
 	localizeBoards(boards)
-	ok(w, map[string]any{
+	payload := map[string]any{
+		"ok":            true,
 		"boards":        boards,
 		"productCount":  store.CountStoreProducts(),
 		"configured":    upstream.IsConfigured(),
@@ -393,5 +392,74 @@ func (a *API) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 		"announcements": normal,
 		"popup":         popup,
 		"user":          user,
+	}
+	return payload, boards
+}
+
+// handleStoreHome 首页一次性数据：板块树、商品数、上游配置状态、最后同步时间、
+// 等级折扣、公告与当前用户。前端 SPA 只需一次请求即可渲染首页。
+func (a *API) handleStoreHome(w http.ResponseWriter, r *http.Request) {
+	payload, _ := buildStoreHomePayload(r)
+	writeJSON(w, http.StatusOK, payload)
+}
+
+// StoreInitialJSON 生成可安全内联到 index.html <script> 中的首屏引导数据
+// （包含首页配置 + 首个板块/搜索词的第 1 页商品），消除首屏两次串行 API 往返。
+func StoreInitialJSON(r *http.Request) ([]byte, error) {
+	home, boards := buildStoreHomePayload(r)
+	keyword := strings.TrimSpace(r.URL.Query().Get("q"))
+	const pageSize = 20
+	var productsPayload map[string]any
+	if keyword != "" {
+		items, total := store.ListStoreProducts(store.StoreProductQuery{
+			Keyword:  keyword,
+			Sort:     "name-asc",
+			Page:     1,
+			PageSize: pageSize,
+		})
+		views := make([]storeProductView, 0, len(items))
+		for _, p := range items {
+			views = append(views, storeProductViewOf(p))
+		}
+		productsPayload = map[string]any{
+			"boardId":  0,
+			"keyword":  keyword,
+			"sort":     "name-asc",
+			"page":     1,
+			"pageSize": pageSize,
+			"items":    views,
+			"total":    total,
+		}
+	} else if len(boards) > 0 {
+		rootID := boards[0].ID
+		items, total := store.ListStoreProducts(store.StoreProductQuery{
+			RootID:   rootID,
+			Sort:     "name-asc",
+			Page:     1,
+			PageSize: pageSize,
+		})
+		views := make([]storeProductView, 0, len(items))
+		for _, p := range items {
+			views = append(views, storeProductViewOf(p))
+		}
+		productsPayload = map[string]any{
+			"boardId":  rootID,
+			"keyword":  "",
+			"sort":     "name-asc",
+			"page":     1,
+			"pageSize": pageSize,
+			"items":    views,
+			"total":    total,
+		}
+	}
+	raw, err := json.Marshal(map[string]any{
+		"home":     home,
+		"products": productsPayload,
 	})
+	if err != nil {
+		return nil, err
+	}
+	// Go json.Marshal 默认已转义 < > &，这里再补上 JS 行分隔符，确保内联 <script> 100% 安全。
+	s := strings.NewReplacer("\u2028", `\u2028`, "\u2029", `\u2029`).Replace(string(raw))
+	return []byte(s), nil
 }

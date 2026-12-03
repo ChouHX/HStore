@@ -199,14 +199,20 @@ body {
     display: none;
   }
 }
-/* 每次切到某张时，文案与右侧插画逐级淡入（配合 Arco 的 slide-in 时机） */
+/* 每次切到某张时，文案与右侧插画逐级淡入 */
+.store-hero-slide.is-active .store-hero-copy > *,
 .store-hero-slide.arco-carousel-item-slide-in .store-hero-copy > * {
   animation: store-hero-copy-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+.store-hero-slide.is-active .store-hero-copy > *:nth-child(2),
 .store-hero-slide.arco-carousel-item-slide-in .store-hero-copy > *:nth-child(2) { animation-delay: 0.06s; }
+.store-hero-slide.is-active .store-hero-copy > *:nth-child(3),
 .store-hero-slide.arco-carousel-item-slide-in .store-hero-copy > *:nth-child(3) { animation-delay: 0.12s; }
+.store-hero-slide.is-active .store-hero-copy > *:nth-child(4),
 .store-hero-slide.arco-carousel-item-slide-in .store-hero-copy > *:nth-child(4) { animation-delay: 0.18s; }
+.store-hero-slide.is-active .store-hero-copy > *:nth-child(5),
 .store-hero-slide.arco-carousel-item-slide-in .store-hero-copy > *:nth-child(5) { animation-delay: 0.24s; }
+.store-hero-slide.is-active .store-hero-art > img,
 .store-hero-slide.arco-carousel-item-slide-in .store-hero-art > img {
   animation: store-hero-art-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -241,6 +247,8 @@ body {
 }
 /* 减少动态偏好下关掉轮播入场动画 */
 @media (prefers-reduced-motion: reduce) {
+  .store-hero-slide.is-active .store-hero-copy > *,
+  .store-hero-slide.is-active .store-hero-art > img,
   .store-hero-slide.arco-carousel-item-slide-in .store-hero-copy > *,
   .store-hero-slide.arco-carousel-item-slide-in .store-hero-art > img {
     animation: none;

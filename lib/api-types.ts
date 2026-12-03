@@ -94,3 +94,20 @@ export interface StoreHome {
   popup: Announcement | null;
   user: import("./types").User | null;
 }
+
+/** 首页 HTML 内联的首屏商品列表快照 */
+export interface StoreInitialProducts {
+  boardId: number;
+  keyword: string;
+  sort: string;
+  page: number;
+  pageSize: number;
+  items: StoreProduct[];
+  total: number;
+}
+
+/** Go 后端注入到 index.html 的 window.__HSTORE_INIT__ 结构 */
+export interface StoreInitialData {
+  home: StoreHome;
+  products?: StoreInitialProducts | null;
+}

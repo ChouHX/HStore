@@ -2,9 +2,9 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react
 import { Suspense, lazy } from "react";
 
 import { HomePage } from "@/src/pages/HomePage";
-import { LoginPage } from "@/src/pages/LoginPage";
-import { RegisterPage } from "@/src/pages/RegisterPage";
-import { OrderQueryPage } from "@/src/pages/OrderQueryPage";
+const LoginPage = lazy(() => import("@/src/pages/LoginPage").then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import("@/src/pages/RegisterPage").then((m) => ({ default: m.RegisterPage })));
+const OrderQueryPage = lazy(() => import("@/src/pages/OrderQueryPage").then((m) => ({ default: m.OrderQueryPage })));
 const PickupPage = lazy(() => import("@/src/pages/PickupPage").then((m) => ({ default: m.PickupPage })));
 const RedeemCenterPage = lazy(() =>
   import("@/src/pages/RedeemCenterPage").then((m) => ({ default: m.RedeemCenterPage })),

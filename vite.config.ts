@@ -46,9 +46,17 @@ export default defineConfig({
           ) {
             return "vendor-quill";
           }
-          // 其余第三方依赖整体打包成一个 vendor，避免拆出循环依赖与几十个小请求；
-          // 业务页面仍按路由懒加载。
-          if (id.includes("node_modules")) return "vendor";
+          // 核心框架单独分包，长效缓存且体积小（~50KB gzip）
+          if (
+            id.includes("node_modules/react/") ||
+            id.includes("node_modules/react-dom/") ||
+            id.includes("node_modules/scheduler/") ||
+            id.includes("node_modules/react-router")
+          ) {
+            return "vendor-react";
+          }
+          // 其余依赖（如 @arco-design/web-react、qrcode、dayjs、dompurify）交由 Rollup
+          // 按路由自动拆包，避免后台的 Table/Form/DatePicker/Tree 等重型组件被塞进首页首屏。
           return undefined;
         },
       },

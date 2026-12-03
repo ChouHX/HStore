@@ -1,36 +1,23 @@
 "use client";
 
-import {
-  Button,
-  Dropdown,
-  Input,
-  Menu,
-  Modal,
-  Pagination,
-  Select,
-  Space,
-  Tag,
-  Tooltip,
-} from "@arco-design/web-react";
-import {
-  IconApps,
-  IconLayout,
-  IconSort,
-  IconUnorderedList,
-} from "@arco-design/web-react/icon";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { StoreProduct, User } from "@/lib/types";
-import type { StoreBoard, StoreSubCategory } from "@/lib/api-types";
-import type { Announcement } from "@/lib/api-types";
+import type { Announcement, StoreBoard, StoreInitialProducts, StoreSubCategory } from "@/lib/api-types";
 import { formatPrice } from "@/lib/format";
-
-const PurchaseModal = lazy(() =>
-  import("./PurchaseModal").then((m) => ({ default: m.PurchaseModal })),
-);
+import {
+  IconApps,
+  IconChevronLeft,
+  IconChevronRight,
+  IconClose,
+  IconLayout,
+  IconSearch,
+  IconSort,
+  IconUnorderedList,
+} from "./store/icons";
 import { HeroSection } from "./store/HeroSection";
 import { StoreHeader } from "./store/StoreHeader";
-import { PopupAnnouncement, isPopupMutedToday } from "./store/PopupAnnouncement";
+import { isPopupMutedToday } from "./store/popupMute";
 import { isSoldOut } from "./store/selfStock";
 import {
   boardImg,
@@ -41,6 +28,13 @@ import {
   productTitle,
 } from "./store/productView";
 
+const PurchaseModal = lazy(() =>
+  import("./PurchaseModal").then((m) => ({ default: m.PurchaseModal })),
+);
+const PopupAnnouncement = lazy(() =>
+  import("./store/PopupAnnouncement").then((m) => ({ default: m.PopupAnnouncement })),
+);
+
 interface Props {
   boards: StoreBoard[];
   configured: boolean;
@@ -49,6 +43,8 @@ interface Props {
   discount: number;
   announcements: Announcement[];
   popup: Announcement | null;
+  /** 首页 HTML 内联的首屏商品快照，命中时免去首次 /api/store/products 往返 */
+  initialProducts?: StoreInitialProducts | null;
 }
 
 type SortKey = "name-asc" | "price-asc" | "price-desc" | "stock-desc";
@@ -61,14 +57,16 @@ const SORTS: { value: SortKey; label: string }[] = [
   { value: "stock-desc", label: "库存优先" },
 ];
 
+const tagBase = "inline-flex h-5 items-center rounded-[2px] px-1.5 text-[12px] leading-none whitespace-nowrap";
+
 function stockTag(p: StoreProduct) {
   // 自营与上游统一展示真实库存条数；库存为 0 即缺货
-  if (p.stockCount < 0) return <Tag size="small">库存 -</Tag>;
+  if (p.stockCount < 0) return <span className={`${tagBase} bg-[#f2f3f5] text-[#4e5969]`}>库存 -</span>;
   if (p.stockCount === 0) {
-    if (isSoldOut(p)) return <Tag size="small" color="red">缺货</Tag>;
-    return <Tag size="small" color="orange">库存 0</Tag>;
+    if (isSoldOut(p)) return <span className={`${tagBase} bg-[#ffece8] text-[#f53f3f]`}>缺货</span>;
+    return <span className={`${tagBase} bg-[#fff7e8] text-[#ff7d00]`}>库存 0</span>;
   }
-  return <Tag size="small" color="green">库存 {p.stockCount}</Tag>;
+  return <span className={`${tagBase} bg-[#e8ffea] text-[#00b42a]`}>库存 {p.stockCount}</span>;
 }
 
 function CategoryChips({
@@ -81,7 +79,7 @@ function CategoryChips({
   onPick: (id: number) => void;
 }) {
   const cls = (active: boolean) =>
-    `flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[12px] transition ${
+    `flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[12px] transition cursor-pointer ${
       active
         ? "border-[#165dff] bg-[#e8f3ff] text-[#165dff]"
         : "border-[#e5e6eb] bg-white text-[#4e5969] hover:border-[#c9cdd4]"
@@ -94,7 +92,15 @@ function CategoryChips({
       {items.map((c) => (
         <button key={c.id} type="button" onClick={() => onPick(c.id)} className={cls(dirFilter === c.id)}>
           {catImg(c.img) && (
-            <img src={catImg(c.img)!} alt="" className="h-4 w-4 shrink-0 rounded-full object-cover" loading="lazy" />
+            <img
+              src={catImg(c.img)!}
+              alt=""
+              width={16}
+              height={16}
+              className="h-4 w-4 shrink-0 rounded-full object-cover"
+              loading="lazy"
+              decoding="async"
+            />
           )}
           {c.name}
         </button>
@@ -162,16 +168,33 @@ function ProductCard({
   discount,
   onBuy,
   mode = "grid",
+  eager = false,
 }: {
   p: StoreProduct;
   discount: number;
   onBuy: (p: StoreProduct) => void;
   mode?: "grid" | "list";
+  eager?: boolean;
 }) {
   const outOfStock = isSoldOut(p);
   const disabled = p.status !== 1 || outOfStock;
   const price = Number((p.finalPrice * discount).toFixed(4));
   const imgSrc = productImg(p);
+
+  const buyBtn = (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onBuy(p)}
+      className={`inline-flex h-7 items-center justify-center rounded-[2px] px-3 text-[12px] font-medium transition ${
+        disabled
+          ? "cursor-not-allowed bg-[#94bfff] text-white"
+          : "cursor-pointer bg-[#165dff] text-white hover:bg-[#4080ff]"
+      }`}
+    >
+      {outOfStock ? "缺货" : "购买"}
+    </button>
+  );
 
   if (mode === "list") {
     return (
@@ -181,7 +204,10 @@ function ProductCard({
             <img
               src={imgSrc}
               alt=""
-              loading="lazy"
+              width={48}
+              height={48}
+              loading={eager ? "eager" : "lazy"}
+              decoding="async"
               className="h-full w-full object-cover"
               onError={(e) => {
                 e.currentTarget.style.display = "none";
@@ -196,10 +222,10 @@ function ProductCard({
           {p.customDesc && <div className="clamp-2 mt-1 text-[11px] text-[#86909c]">{p.customDesc}</div>}
           <div className="mt-1 flex flex-wrap gap-1">
             {p.goodsType === 3 ? (
-              <Tag size="small">直充</Tag>
+              <span className={`${tagBase} bg-[#f2f3f5] text-[#4e5969]`}>直充</span>
             ) : (
               <span className="hidden sm:inline-flex">
-                <Tag size="small">卡券</Tag>
+                <span className={`${tagBase} bg-[#f2f3f5] text-[#4e5969]`}>卡券</span>
               </span>
             )}
             {stockTag(p)}
@@ -210,9 +236,7 @@ function ProductCard({
             <span className="text-[12px]">¥</span>
             {formatPrice(price)}
           </div>
-          <Button type="primary" size="small" disabled={disabled} onClick={() => onBuy(p)}>
-            {outOfStock ? "缺货" : "购买"}
-          </Button>
+          {buyBtn}
         </div>
       </div>
     );
@@ -226,7 +250,10 @@ function ProductCard({
             <img
               src={imgSrc}
               alt=""
-              loading="lazy"
+              width={48}
+              height={48}
+              loading={eager ? "eager" : "lazy"}
+              decoding="async"
               className="h-full w-full object-cover"
               onError={(e) => {
                 e.currentTarget.style.display = "none";
@@ -240,10 +267,10 @@ function ProductCard({
           </div>
           <div className="mt-1 flex flex-wrap gap-1">
             {p.goodsType === 3 ? (
-              <Tag size="small">直充</Tag>
+              <span className={`${tagBase} bg-[#f2f3f5] text-[#4e5969]`}>直充</span>
             ) : (
               <span className="hidden sm:inline-flex">
-                <Tag size="small">卡券</Tag>
+                <span className={`${tagBase} bg-[#f2f3f5] text-[#4e5969]`}>卡券</span>
               </span>
             )}
             {stockTag(p)}
@@ -256,27 +283,119 @@ function ProductCard({
           <span className="text-[12px]">¥</span>
           {formatPrice(price)}
         </div>
-        <Button type="primary" size="small" disabled={disabled} onClick={() => onBuy(p)}>
-          {outOfStock ? "缺货" : "购买"}
-        </Button>
+        {buyBtn}
       </div>
     </div>
   );
 }
 
-export function ProductBrowser({ boards, configured, lastSync, user, discount, announcements, popup }: Props) {
+function StorePagination({
+  total,
+  current,
+  totalPages,
+  onChange,
+}: {
+  total: number;
+  current: number;
+  totalPages: number;
+  onChange: (p: number) => void;
+}) {
+  const pages: (number | "...")[] = [];
+  if (totalPages <= 7) {
+    for (let i = 1; i <= totalPages; i++) pages.push(i);
+  } else {
+    pages.push(1);
+    if (current > 3) pages.push("...");
+    const start = Math.max(2, current - 1);
+    const end = Math.min(totalPages - 1, current + 1);
+    for (let i = start; i <= end; i++) pages.push(i);
+    if (current < totalPages - 2) pages.push("...");
+    pages.push(totalPages);
+  }
+
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-1.5 text-[13px]">
+      <span className="mr-1 text-[12px] text-[#4e5969]">共 {total} 条</span>
+      <button
+        type="button"
+        disabled={current <= 1}
+        aria-label="上一页"
+        onClick={() => onChange(current - 1)}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-[2px] border border-[#e5e6eb] bg-white text-[#4e5969] transition hover:border-[#165dff] hover:text-[#165dff] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+      >
+        <IconChevronLeft />
+      </button>
+      {pages.map((p, idx) =>
+        p === "..." ? (
+          <span key={`e-${idx}`} className="px-1 text-[#86909c]">
+            …
+          </span>
+        ) : (
+          <button
+            key={p}
+            type="button"
+            onClick={() => onChange(p)}
+            className={`inline-flex h-8 min-w-8 items-center justify-center rounded-[2px] border px-2 text-[13px] transition cursor-pointer ${
+              p === current
+                ? "border-[#165dff] bg-[#e8f3ff] font-medium text-[#165dff]"
+                : "border-[#e5e6eb] bg-white text-[#4e5969] hover:border-[#165dff] hover:text-[#165dff]"
+            }`}
+          >
+            {p}
+          </button>
+        ),
+      )}
+      <button
+        type="button"
+        disabled={current >= totalPages}
+        aria-label="下一页"
+        onClick={() => onChange(current + 1)}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-[2px] border border-[#e5e6eb] bg-white text-[#4e5969] transition hover:border-[#165dff] hover:text-[#165dff] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+      >
+        <IconChevronRight />
+      </button>
+    </div>
+  );
+}
+
+export function ProductBrowser({
+  boards,
+  configured,
+  lastSync,
+  user,
+  discount,
+  announcements,
+  popup,
+  initialProducts,
+}: Props) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const initialQuery = searchParams.get("q")?.trim() ?? "";
+  const initialBoardId = boards[0]?.id ?? null;
+
+  const hasMatchingInitial = Boolean(
+    initialProducts &&
+      initialProducts.page === 1 &&
+      initialProducts.sort === "name-asc" &&
+      (initialQuery
+        ? initialProducts.keyword === initialQuery
+        : !initialProducts.keyword && initialProducts.boardId === initialBoardId),
+  );
+
   const [purchaseProduct, setPurchaseProduct] = useState<StoreProduct | null>(null);
-  const [boardId, setBoardId] = useState<number | null>(boards[0]?.id ?? null);
+  const [boardId, setBoardId] = useState<number | null>(initialBoardId);
   const [dirFilter, setDirFilter] = useState(0);
-  const [query, setQuery] = useState(() => searchParams.get("q")?.trim() ?? "");
+  const [query, setQuery] = useState(initialQuery);
   const [sort, setSort] = useState<SortKey>("name-asc");
   const [layout, setLayout] = useState<"list" | "2" | "4">("4");
   const [page, setPage] = useState(1);
-  const [items, setItems] = useState<StoreProduct[]>([]);
-  const [total, setTotal] = useState(0);
+  const [items, setItems] = useState<StoreProduct[]>(() => (hasMatchingInitial ? initialProducts!.items : []));
+  const [total, setTotal] = useState<number>(() => (hasMatchingInitial ? initialProducts!.total : 0));
   const [loading, setLoading] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
+  const [mobileSortOpen, setMobileSortOpen] = useState(false);
+  const mobileSortRef = useRef<HTMLDivElement>(null);
+  // 首屏命中 HTML 内联商品快照时跳过首次 useEffect 重复拉取
+  const skipFirstLoadRef = useRef(hasMatchingInitial);
   // 公告弹窗受控：关闭后 header 右侧常驻公告 icon，可随时重新打开
   const [noticeOpen, setNoticeOpen] = useState(false);
 
@@ -287,6 +406,17 @@ export function ProductBrowser({ boards, configured, lastSync, user, discount, a
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, []);
+
+  useEffect(() => {
+    if (!mobileSortOpen) return;
+    function onPointerDown(e: MouseEvent) {
+      if (mobileSortRef.current && !mobileSortRef.current.contains(e.target as Node)) {
+        setMobileSortOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [mobileSortOpen]);
 
   // 进入首页自动弹出公告；当天点过「今天不再提示」则保持收起
   useEffect(() => {
@@ -338,6 +468,10 @@ export function ProductBrowser({ boards, configured, lastSync, user, discount, a
   }, [boardId, dirFilter, query, sort, page]);
 
   useEffect(() => {
+    if (skipFirstLoadRef.current) {
+      skipFirstLoadRef.current = false;
+      return;
+    }
     load();
   }, [load]);
 
@@ -436,6 +570,13 @@ export function ProductBrowser({ boards, configured, lastSync, user, discount, a
     setPurchaseProduct(p);
   }
 
+  const layoutBtnCls = (active: boolean) =>
+    `inline-flex h-7 w-7 items-center justify-center rounded-[2px] transition cursor-pointer ${
+      active
+        ? "bg-[#165dff] text-white"
+        : "text-[#4e5969] hover:bg-[#f2f3f5] hover:text-[#1d2129]"
+    }`;
+
   return (
     <div className="min-h-screen">
       <StoreHeader
@@ -474,44 +615,44 @@ export function ProductBrowser({ boards, configured, lastSync, user, discount, a
           <>
             {/* 板块卡片 */}
             {!searching && (
-              <>
-            <div
-              id="store-products"
-              className="no-scrollbar -mx-4 mb-1 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
-            >
-              {boards.map((b) => {
-                const active = b.id === boardId;
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => pickBoard(b.id)}
-                    title={b.name}
-                    className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-[12px] transition ${
-                      active
-                        ? "border-[#165dff] bg-[#e8f3ff] font-medium text-[#165dff]"
-                        : "border-[#e5e6eb] bg-white text-[#1d2129] hover:border-[#c9cdd4]"
-                    }`}
-                  >
-                    {boardImg(b.id, b.img) && (
-                      <img
-                        src={boardImg(b.id, b.img)!}
-                        alt=""
-                        className="h-5 w-5 shrink-0 rounded-full object-cover"
-                        loading="lazy"
-                      />
-                    )}
-                    <span>{cleanBoardName(b.name)}</span>
-                    <span className={`text-[11px] ${active ? "text-[#165dff]/70" : "text-[#86909c]"}`}>
-                      {b.total}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-              </>
+              <div
+                id="store-products"
+                className="no-scrollbar -mx-4 mb-1 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
+              >
+                {boards.map((b) => {
+                  const active = b.id === boardId;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => pickBoard(b.id)}
+                      title={b.name}
+                      className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-[12px] transition cursor-pointer ${
+                        active
+                          ? "border-[#165dff] bg-[#e8f3ff] font-medium text-[#165dff]"
+                          : "border-[#e5e6eb] bg-white text-[#1d2129] hover:border-[#c9cdd4]"
+                      }`}
+                    >
+                      {boardImg(b.id, b.img) && (
+                        <img
+                          src={boardImg(b.id, b.img)!}
+                          alt=""
+                          width={20}
+                          height={20}
+                          className="h-5 w-5 shrink-0 rounded-full object-cover"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      )}
+                      <span>{cleanBoardName(b.name)}</span>
+                      <span className={`text-[11px] ${active ? "text-[#165dff]/70" : "text-[#86909c]"}`}>
+                        {b.total}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
-
 
             {!searching && activeBoard && (
               <div className="mt-3">
@@ -528,67 +669,92 @@ export function ProductBrowser({ boards, configured, lastSync, user, discount, a
                         搜索 “<span className="font-medium">{query}</span>” 的结果
                         <span className="ml-2 text-[12px] text-[#86909c]">共 {total} 件</span>
                       </div>
-                      <Button
-                        size="small"
+                      <button
+                        type="button"
                         onClick={() => applySearch("")}
+                        className="inline-flex h-7 items-center rounded-[2px] bg-[#f2f3f5] px-3 text-[12px] text-[#4e5969] transition hover:bg-[#e5e6eb] cursor-pointer"
                       >
                         清除搜索
-                      </Button>
+                      </button>
                     </div>
                   )}
 
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-1 items-center gap-2">
                       <span className="hidden md:inline-block">
-                        <Select
+                        <select
+                          aria-label="排序方式"
                           value={sort}
-                          onChange={(v) => {
-                            setSort(v as SortKey);
+                          onChange={(e) => {
+                            setSort(e.target.value as SortKey);
                             setPage(1);
                           }}
-                          style={{ width: 140 }}
+                          className="h-8 w-[140px] rounded-[2px] border border-[#e5e6eb] bg-white px-2.5 text-[13px] text-[#1d2129] outline-none transition hover:border-[#c9cdd4] focus:border-[#165dff]"
                         >
                           {SORTS.map((s) => (
-                            <Select.Option key={s.value} value={s.value}>
+                            <option key={s.value} value={s.value}>
                               {s.label}
-                            </Select.Option>
+                            </option>
                           ))}
-                        </Select>
+                        </select>
                       </span>
 
-                      <span className="md:hidden">
-                        <Dropdown
-                          trigger="click"
-                          position="bl"
-                          droplist={
-                            <Menu
-                              onClickMenuItem={(k) => {
-                                setSort(k as SortKey);
-                                setPage(1);
-                              }}
-                            >
-                              {SORTS.map((s) => (
-                                <Menu.Item key={s.value}>{s.label}</Menu.Item>
-                              ))}
-                            </Menu>
-                          }
+                      <div className="relative md:hidden" ref={mobileSortRef}>
+                        <button
+                          type="button"
+                          aria-label="排序"
+                          onClick={() => setMobileSortOpen((v) => !v)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-[#e5e6eb] bg-white px-3 text-[13px] text-[#4e5969] cursor-pointer"
                         >
-                          <Button icon={<IconSort />} aria-label="排序">
-                            排序
-                          </Button>
-                        </Dropdown>
-                      </span>
+                          <IconSort />
+                          排序
+                        </button>
+                        {mobileSortOpen && (
+                          <div className="absolute left-0 top-full z-20 mt-1 min-w-[140px] rounded border border-[#e5e6eb] bg-white py-1 shadow-lg">
+                            {SORTS.map((s) => (
+                              <button
+                                key={s.value}
+                                type="button"
+                                onClick={() => {
+                                  setSort(s.value);
+                                  setPage(1);
+                                  setMobileSortOpen(false);
+                                }}
+                                className={`flex w-full items-center px-3 py-2 text-left text-[13px] transition hover:bg-[#f2f3f5] cursor-pointer ${
+                                  sort === s.value ? "font-medium text-[#165dff]" : "text-[#1d2129]"
+                                }`}
+                              >
+                                {s.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
 
                       {/* 桌面端搜索框：紧跟在排序控件右侧 */}
                       <span className="hidden min-w-0 flex-1 md:block">
-                        <Input.Search
-                          allowClear
-                          value={query}
-                          placeholder="搜索全部商品名称 / 编号"
-                          style={{ maxWidth: 360 }}
-                          onChange={(v) => applySearch(v)}
-                          onSearch={(v) => applySearch(v)}
-                        />
+                        <div className="flex h-8 max-w-[360px] items-center overflow-hidden rounded-[2px] border border-[#e5e6eb] bg-white transition focus-within:border-[#165dff]">
+                          <input
+                            type="text"
+                            value={query}
+                            placeholder="搜索全部商品名称 / 编号"
+                            onChange={(e) => applySearch(e.target.value)}
+                            className="h-full min-w-0 flex-1 bg-transparent px-3 text-[13px] text-[#1d2129] outline-none placeholder:text-[#86909c]"
+                          />
+                          {query && (
+                            <button
+                              type="button"
+                              aria-label="清除搜索"
+                              onClick={() => applySearch("")}
+                              className="inline-flex h-8 w-7 items-center justify-center text-[#86909c] hover:text-[#1d2129] cursor-pointer"
+                            >
+                              <IconClose className="h-3 w-3" />
+                            </button>
+                          )}
+                          <span className="inline-flex h-8 w-8 items-center justify-center text-[#86909c]">
+                            <IconSearch />
+                          </span>
+                        </div>
                       </span>
                     </div>
 
@@ -597,37 +763,37 @@ export function ProductBrowser({ boards, configured, lastSync, user, discount, a
                         共 {total} 件
                         {lastSync && <span className="ml-3">更新于 {new Date(lastSync).toLocaleString("zh-CN")}</span>}
                       </span>
-                      <Space size={2}>
-                        <Tooltip content="列表">
-                          <Button
-                            size="small"
-                            aria-label="列表"
-                            type={layout === "list" ? "primary" : "text"}
-                            icon={<IconUnorderedList />}
-                            onClick={() => setLayout("list")}
-                          />
-                        </Tooltip>
-                        <Tooltip content="两列">
-                          <Button
-                            size="small"
-                            aria-label="两列"
-                            type={layout === "2" || (!isDesktop && layout === "4") ? "primary" : "text"}
-                            icon={<IconApps />}
-                            onClick={() => setLayout("2")}
-                          />
-                        </Tooltip>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          title="列表"
+                          aria-label="列表"
+                          className={layoutBtnCls(layout === "list")}
+                          onClick={() => setLayout("list")}
+                        >
+                          <IconUnorderedList />
+                        </button>
+                        <button
+                          type="button"
+                          title="两列"
+                          aria-label="两列"
+                          className={layoutBtnCls(layout === "2" || (!isDesktop && layout === "4"))}
+                          onClick={() => setLayout("2")}
+                        >
+                          <IconApps />
+                        </button>
                         <span className="hidden lg:inline-flex">
-                          <Tooltip content="四列">
-                            <Button
-                              size="small"
-                              aria-label="四列"
-                              type={layout === "4" ? "primary" : "text"}
-                              icon={<IconLayout />}
-                              onClick={() => setLayout("4")}
-                            />
-                          </Tooltip>
+                          <button
+                            type="button"
+                            title="四列"
+                            aria-label="四列"
+                            className={layoutBtnCls(layout === "4")}
+                            onClick={() => setLayout("4")}
+                          >
+                            <IconLayout />
+                          </button>
                         </span>
-                      </Space>
+                      </div>
                     </div>
                   </div>
 
@@ -647,13 +813,14 @@ export function ProductBrowser({ boards, configured, lastSync, user, discount, a
                             : "grid grid-cols-2 gap-3 lg:grid-cols-4"
                       }
                     >
-                      {items.map((p) => (
+                      {items.map((p, idx) => (
                         <ProductCard
                           key={p.goodsId}
                           p={p}
                           discount={discount}
                           onBuy={handleBuy}
                           mode={layout === "list" ? "list" : "grid"}
+                          eager={idx < 8}
                         />
                       ))}
                     </div>
@@ -661,11 +828,10 @@ export function ProductBrowser({ boards, configured, lastSync, user, discount, a
 
                   {totalPages > 1 && (
                     <div className="mt-4 flex justify-center">
-                      <Pagination
+                      <StorePagination
                         total={total}
                         current={Math.min(page, totalPages)}
-                        pageSize={PAGE_SIZE}
-                        showTotal
+                        totalPages={totalPages}
                         onChange={setPage}
                       />
                     </div>
@@ -677,12 +843,15 @@ export function ProductBrowser({ boards, configured, lastSync, user, discount, a
         )}
       </main>
 
-
-      <PopupAnnouncement
-        popup={popup}
-        open={noticeOpen}
-        onOpenChange={(next) => (next ? setNoticeOpen(true) : closeNotice())}
-      />
+      {popup && noticeOpen && (
+        <Suspense fallback={null}>
+          <PopupAnnouncement
+            popup={popup}
+            open={noticeOpen}
+            onOpenChange={(next) => (next ? setNoticeOpen(true) : closeNotice())}
+          />
+        </Suspense>
+      )}
 
       {purchaseProduct && (
         <Suspense fallback={null}>

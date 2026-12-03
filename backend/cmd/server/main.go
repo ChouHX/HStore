@@ -11,6 +11,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -268,12 +269,18 @@ func pendingCryptoOrders() []int {
 
 // withStatic 托管前端构建产物（go:embed），并为 SPA 提供 history 回退。
 // /api/* 一律交给后端；其余路径命中文件就返回文件，否则回退 index.html。
+// 首页 GET / 会将首屏商城数据直接内联进 HTML，免去浏览器再串行请求 /api/store/home 与 /api/store/products。
 func withStatic(api http.Handler) http.Handler {
-	dist := web.Dist()
+	return withStaticFS(api, web.Dist())
+}
+
+func withStaticFS(api http.Handler, dist fs.FS) http.Handler {
 	if dist == nil {
 		log.Printf("[hstore] 未内嵌前端产物，仅提供 API")
 		return api
 	}
+	indexHTML, _ := fs.ReadFile(dist, "index.html")
+	headClose := []byte("</head>")
 	files := http.FileServer(http.FS(dist))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 前端与 API 同源（生产内嵌、开发走 Vite 代理），不需要 CORS；
@@ -286,29 +293,50 @@ func withStatic(api http.Handler) http.Handler {
 			api.ServeHTTP(w, r)
 			return
 		}
-		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-		if name == "" || name == "." {
-			name = "index.html"
-		}
-		if info, err := fs.Stat(dist, name); err == nil && !info.IsDir() {
-			if strings.HasPrefix(name, "assets/") {
-				// 文件名带内容 hash，可长期缓存
-				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			} else if strings.HasSuffix(name, ".svg") || strings.HasSuffix(name, ".png") || strings.HasSuffix(name, ".ico") {
-				// favicon / 支付图标等静态小图缓存一周，避免反复回源
-				w.Header().Set("Cache-Control", "public, max-age=604800")
+		cleanPath := path.Clean(r.URL.Path)
+		name := strings.TrimPrefix(cleanPath, "/")
+		isHome := cleanPath == "/" || cleanPath == "/index.html"
+		if !isHome && name != "" && name != "." && name != "index.html" {
+			if info, err := fs.Stat(dist, name); err == nil && !info.IsDir() {
+				if strings.HasPrefix(name, "assets/") {
+					// 文件名带内容 hash，可长期缓存
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else {
+					ext := strings.ToLower(path.Ext(name))
+					switch ext {
+					case ".svg", ".png", ".ico", ".webp", ".jpg", ".jpeg", ".woff2":
+						// favicon / 轮播插画 / 支付图标等静态资源缓存一周，允许 Cloudflare 边缘命中
+						w.Header().Set("Cache-Control", "public, max-age=604800")
+					}
+				}
+				files.ServeHTTP(w, r)
+				return
 			}
-			files.ServeHTTP(w, r)
-			return
 		}
-		index, err := fs.ReadFile(dist, "index.html")
-		if err != nil {
+		if len(indexHTML) == 0 {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if isHome && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			// 首页内联数据包含当前登录用户态，必须禁止公共代理缓存
+			w.Header().Set("Cache-Control", "private, no-cache, no-store, must-revalidate")
+			if initJSON, err := httpapi.StoreInitialJSON(r); err == nil {
+				if idx := bytes.Index(indexHTML, headClose); idx >= 0 {
+					var buf bytes.Buffer
+					buf.Grow(len(indexHTML) + len(initJSON) + 64)
+					buf.Write(indexHTML[:idx])
+					buf.WriteString("<script>window.__HSTORE_INIT__=")
+					buf.Write(initJSON)
+					buf.WriteString(";</script>")
+					buf.Write(indexHTML[idx:])
+					_, _ = w.Write(buf.Bytes())
+					return
+				}
+			}
+		}
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(index)
+		_, _ = w.Write(indexHTML)
 	})
 }
 

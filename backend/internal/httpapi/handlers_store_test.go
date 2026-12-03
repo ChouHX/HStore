@@ -227,3 +227,43 @@ func TestHandleStoreStockReadsLocal(t *testing.T) {
 		t.Errorf("自营商品库存应为本地真实值 3，实际 %d", resp.Stocks["970002"])
 	}
 }
+
+func TestStoreInitialJSONAndImageExt(t *testing.T) {
+	setupStoreDB(t)
+	insertProduct(t, 980001, "self", 0, 5)
+	insertSelfStock(t, 980001, 2)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	raw, err := StoreInitialJSON(req)
+	if err != nil {
+		t.Fatalf("StoreInitialJSON failed: %v", err)
+	}
+	if strings.Contains(string(raw), "</script>") {
+		t.Fatalf("StoreInitialJSON must escape script tags: %s", string(raw))
+	}
+	var parsed struct {
+		Home struct {
+			OK     bool `json:"ok"`
+			Boards []struct {
+				ID int `json:"id"`
+			} `json:"boards"`
+		} `json:"home"`
+		Products *struct {
+			BoardID int `json:"boardId"`
+			Total   int `json:"total"`
+		} `json:"products"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("unmarshal StoreInitialJSON: %v", err)
+	}
+	if !parsed.Home.OK {
+		t.Errorf("expected home.ok=true")
+	}
+	// API JSON 响应应带 Cache-Control: no-store
+	a := &API{mux: http.NewServeMux()}
+	w := httptest.NewRecorder()
+	a.handleStoreHome(w, httptest.NewRequest(http.MethodGet, "/api/store/home", nil))
+	if got := w.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("expected Cache-Control=no-store on API response, got %q", got)
+	}
+}

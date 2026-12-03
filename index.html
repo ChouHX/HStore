@@ -3,12 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" as="image" href="/banners/hero-microsoft.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="HShop 发卡商城" />
     <title>HShop</title>
+    <style>
+      body{margin:0;background:#f5f6f8;color:#1d2129;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+      .init-bar{height:56px;background:#fff;border-bottom:1px solid #e5e6eb;display:flex;align-items:center}
+      .init-in{max-width:1200px;width:100%;margin:0 auto;padding:0 16px;display:flex;align-items:center;gap:8px;font-weight:600;font-size:16px}
+      .init-logo{width:28px;height:28px;border-radius:6px;background:#165dff;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:14px}
+      .init-wrap{max-width:1200px;margin:16px auto;padding:0 16px}
+      .init-hero{height:188px;border-radius:12px;background:linear-gradient(125deg,#0b2265 0%,#1d4ed8 54%,#38bdf8 100%)}
+      @media(min-width:640px){.init-hero{height:252px}}
+      @media(min-width:1024px){.init-hero{height:268px}}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="init-bar"><div class="init-in"><span class="init-logo">H</span>HShop</div></div>
+      <div class="init-wrap"><div class="init-hero"></div></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

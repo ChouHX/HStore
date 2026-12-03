@@ -4,26 +4,11 @@ import { Button, Modal } from "@arco-design/web-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Announcement } from "@/lib/api-types";
 import { RichTextView } from "@/components/common/RichTextView";
-
-/** 关闭后「今天不再提示」的标记：记录到具体日期，跨天自动失效。 */
-function todayKey(id: number) {
-  const d = new Date();
-  const day = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-  return `faka_popup_mute_${id}_${day}`;
-}
+import { popupTodayKey } from "./popupMute";
 
 /** 「已读过」标记：点「关闭」只关掉本次，刷新后仍会再弹一次。 */
 function seenKey(id: number) {
   return `faka_popup_seen_${id}`;
-}
-
-/** 当天是否已被「今天不再提示」静音，供首页决定是否自动弹出。 */
-export function isPopupMutedToday(id: number): boolean {
-  try {
-    return Boolean(localStorage.getItem(todayKey(id)));
-  } catch {
-    return false;
-  }
 }
 
 interface Props {
@@ -128,7 +113,7 @@ export function PopupAnnouncement({ popup, open, onOpenChange }: Props) {
         return;
       }
       try {
-        if (muteToday) localStorage.setItem(todayKey(popup.id), "1");
+        if (muteToday) localStorage.setItem(popupTodayKey(popup.id), "1");
         localStorage.setItem(seenKey(popup.id), "1");
       } catch {
         /* ignore */

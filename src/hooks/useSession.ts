@@ -25,6 +25,12 @@ export function fetchSession(): Promise<SessionState> {
   return pending;
 }
 
+/** 用首屏内联数据预填会话缓存，避免首页重复请求 /api/auth/me */
+export function primeSession(user: User | null) {
+  cached = user;
+  pending = null;
+}
+
 /** 登录/退出/充值/下单/核销后清缓存并通知所有挂载组件刷新余额与会话态 */
 export function invalidateSession() {
   cached = undefined;

@@ -1,12 +1,11 @@
 "use client";
 
-import { Button, Card, Carousel, Tag } from "@arco-design/web-react";
-import { IconArrowRight, IconNotification } from "@arco-design/web-react/icon";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BANNERS, type Banner } from "@/lib/site";
 import type { Announcement } from "@/lib/api-types";
-import { contentToPlainText } from "@/lib/rich-text";
+import { contentToPlainText } from "@/lib/plain-text";
+import { IconArrowRight, IconChevronLeft, IconChevronRight, IconNotification } from "./icons";
 
 interface Props {
   announcements: Announcement[];
@@ -27,6 +26,24 @@ export function HeroSection({
 }: Props) {
   const navigate = useNavigate();
   const [current, setCurrent] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const touchStartX = useRef<number | null>(null);
+  const total = BANNERS.length;
+
+  const goTo = useCallback(
+    (index: number) => {
+      setCurrent(((index % total) + total) % total);
+    },
+    [total],
+  );
+
+  useEffect(() => {
+    if (paused || total <= 1) return;
+    const timer = setInterval(() => {
+      setCurrent((prev) => (prev + 1) % total);
+    }, 5400);
+    return () => clearInterval(timer);
+  }, [paused, total]);
 
   function handleAction(b: Banner) {
     if (b.action.type === "route") {
@@ -46,21 +63,31 @@ export function HeroSection({
 
   return (
     <section className="mb-4 grid gap-3 lg:grid-cols-3">
-      <div className="store-hero relative overflow-hidden rounded-xl shadow-[0_8px_24px_rgba(29,33,41,0.08)] ring-1 ring-black/5 lg:col-span-2">
-        <Carousel
-          className="h-[188px] sm:h-[252px] lg:h-[268px]"
-          autoPlay={{ interval: 5400, hoverToPause: true }}
-          animation="slide"
-          moveSpeed={520}
-          showArrow="hover"
-          indicatorType="slider"
-          indicatorClassName="store-hero-indicator"
-          onChange={(index) => setCurrent(index)}
+      <div
+        className="store-hero group relative overflow-hidden rounded-xl shadow-[0_8px_24px_rgba(29,33,41,0.08)] ring-1 ring-black/5 lg:col-span-2"
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        onTouchStart={(e) => {
+          touchStartX.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          const start = touchStartX.current;
+          touchStartX.current = null;
+          if (start == null) return;
+          const dx = (e.changedTouches[0]?.clientX ?? start) - start;
+          if (Math.abs(dx) > 40) {
+            goTo(dx < 0 ? current + 1 : current - 1);
+          }
+        }}
+      >
+        <div
+          className="flex h-[188px] transition-transform duration-500 ease-out sm:h-[252px] lg:h-[268px]"
+          style={{ transform: `translate3d(-${current * 100}%, 0, 0)` }}
         >
           {BANNERS.map((b, idx) => (
             <div
               key={b.title}
-              className="store-hero-slide relative h-[188px] overflow-hidden sm:h-[252px] lg:h-[268px]"
+              className={`store-hero-slide relative h-full w-full shrink-0 overflow-hidden${idx === current ? " is-active" : ""}`}
               style={{ background: b.bg }}
             >
               {/* 细点阵纹理 + 柔光层次 */}
@@ -84,6 +111,7 @@ export function HeroSection({
                   height={220}
                   decoding="async"
                   loading={idx === 0 ? "eager" : "lazy"}
+                  fetchPriority={idx === 0 ? "high" : "auto"}
                   className="h-auto w-[124px] opacity-90 drop-shadow-[0_12px_24px_rgba(0,0,0,0.22)] sm:w-[216px] sm:opacity-100 lg:w-[244px]"
                 />
               </div>
@@ -107,69 +135,94 @@ export function HeroSection({
                 </div>
 
                 <div className="mt-3 flex items-center">
-                  <Button
-                    size="small"
-                    className="store-hero-btn"
-                    style={{
-                      background: "#fff",
-                      color: "#1d2129",
-                      border: "none",
-                      fontWeight: 600,
-                      borderRadius: 999,
-                      padding: "0 14px",
-                    }}
+                  <button
+                    type="button"
+                    className="store-hero-btn inline-flex h-7 items-center gap-1 rounded-full bg-white px-3.5 text-[12px] font-semibold text-[#1d2129] cursor-pointer"
                     onClick={() => handleAction(b)}
                   >
                     {b.ctaLabel}
-                    <IconArrowRight style={{ marginLeft: 4 }} />
-                  </Button>
+                    <IconArrowRight className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
             </div>
           ))}
-        </Carousel>
+        </div>
+
+        {/* 底部条状指示器 */}
+        <div className="absolute bottom-[18px] left-1/2 z-10 flex h-[5px] w-[84px] -translate-x-1/2 overflow-hidden rounded-full bg-white/30">
+          {BANNERS.map((b, idx) => (
+            <button
+              key={b.title}
+              type="button"
+              aria-label={`切换到第 ${idx + 1} 张轮播`}
+              onClick={() => goTo(idx)}
+              className={`h-full flex-1 rounded-full transition-colors cursor-pointer ${
+                idx === current ? "bg-white shadow-[0_0_8px_rgba(255,255,255,0.55)]" : "bg-transparent"
+              }`}
+            />
+          ))}
+        </div>
+
+        {/* 右下角左右切换箭头（桌面端 hover 显示，与张数角标并排） */}
+        <div className="hidden items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100 md:flex">
+          <button
+            type="button"
+            aria-label="上一张"
+            onClick={() => goTo(current - 1)}
+            className="absolute bottom-[11px] right-[94px] z-10 flex h-[26px] w-[26px] items-center justify-center rounded-full border border-white/35 bg-white/20 text-white backdrop-blur-sm transition hover:bg-white/40 cursor-pointer"
+          >
+            <IconChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="下一张"
+            onClick={() => goTo(current + 1)}
+            className="absolute bottom-[11px] right-[62px] z-10 flex h-[26px] w-[26px] items-center justify-center rounded-full border border-white/35 bg-white/20 text-white backdrop-blur-sm transition hover:bg-white/40 cursor-pointer"
+          >
+            <IconChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
 
         <div className="pointer-events-none absolute bottom-3 right-4 z-10 rounded-full bg-black/25 px-2 py-[2px] text-[11px] font-medium tabular-nums text-white/90 backdrop-blur-sm">
-          {current + 1} / {BANNERS.length}
+          {current + 1} / {total}
         </div>
       </div>
 
-      {/* 外层原生 div 控制响应式显隐，避免 Arco 无层 .arco-card 覆盖 Tailwind hidden */}
-      <div className="hidden lg:block lg:h-[268px]">
-        <Card
-          style={{ height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}
-          title={
-            <div className="flex w-full items-center justify-between gap-2">
-              <span className="flex items-center gap-2">
-                公告
-                {announcements.length > 0 && <Tag size="small">{announcements.length}</Tag>}
+      {/* 桌面端右侧公告卡片 */}
+      <div className="hidden lg:flex lg:h-[268px] flex-col overflow-hidden rounded-[4px] bg-white">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#e5e6eb] px-4 py-2.5">
+          <span className="flex items-center gap-2 text-[15px] font-medium text-[#1d2129]">
+            公告
+            {announcements.length > 0 && (
+              <span className="inline-flex h-5 items-center rounded-[2px] bg-[#f2f3f5] px-1.5 text-[12px] font-normal text-[#1d2129]">
+                {announcements.length}
               </span>
-              {hasPopup && onOpenNotice && (
-                <Button
-                  size="mini"
-                  type="text"
-                  icon={<IconNotification />}
-                  aria-label="查看弹窗公告"
-                  title="查看弹窗公告"
-                  data-notice-anchor
-                  onClick={onOpenNotice}
-                />
-              )}
-            </div>
-          }
-          bordered={false}
-          headerStyle={{ flexShrink: 0 }}
-          bodyStyle={{ padding: 12, flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden" }}
-        >
+            )}
+          </span>
+          {hasPopup && onOpenNotice && (
+            <button
+              type="button"
+              aria-label="查看弹窗公告"
+              title="查看弹窗公告"
+              data-notice-anchor
+              onClick={onOpenNotice}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-[2px] text-[#165dff] transition hover:bg-[#f2f3f5] cursor-pointer"
+            >
+              <IconNotification />
+            </button>
+          )}
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-3">
           <div className="flex flex-col gap-2.5">
             {announcements.length === 0 ? (
               <div className="text-[12px] text-[#86909c]">暂无公告</div>
             ) : (
               announcements.map((a) => (
                 <div key={a.id} className="flex items-start gap-2 text-[12px]">
-                  <Tag size="small" color="arcoblue" style={{ flexShrink: 0 }}>
+                  <span className="inline-flex h-5 shrink-0 items-center rounded-[2px] bg-[#e8f3ff] px-1.5 text-[11px] font-medium text-[#165dff]">
                     {new Date(a.createdAt).toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" })}
-                  </Tag>
+                  </span>
                   <div className="min-w-0">
                     <div className="text-[#1d2129]">{a.title}</div>
                     {a.content && (
@@ -182,7 +235,7 @@ export function HeroSection({
               ))
             )}
           </div>
-        </Card>
+        </div>
       </div>
     </section>
   );

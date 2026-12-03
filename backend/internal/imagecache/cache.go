@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -55,13 +56,26 @@ func Key(raw string) string {
 	return hex.EncodeToString(sum[:])[:24]
 }
 
+// urlExt 从原始图片 URL 推断 Cloudflare 默认可缓存的静态扩展名（缺省 .jpg）。
+// 浏览器实际按响应头 Content-Type 渲染，带标准图片扩展名可让 Cloudflare 免费版自动边缘缓存。
+func urlExt(raw string) string {
+	u, err := url.Parse(raw)
+	if err == nil {
+		switch strings.ToLower(path.Ext(u.Path)) {
+		case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg", ".avif", ".ico", ".bmp":
+			return strings.ToLower(path.Ext(u.Path))
+		}
+	}
+	return ".jpg"
+}
+
 // URLFor 把上游图片地址转换为本地地址；非 http(s) 地址原样返回。
 func URLFor(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
 		return raw
 	}
-	return "/api/img/" + Key(raw)
+	return "/api/img/" + Key(raw) + urlExt(raw)
 }
 
 func (e Entry) Path() string { return filepath.Join(dir, e.File) }
@@ -73,7 +87,7 @@ func LocalURL(raw string) string {
 		return raw
 	}
 	Register(raw)
-	return "/api/img/" + Key(raw)
+	return "/api/img/" + Key(raw) + urlExt(raw)
 }
 
 // Register 记录 URL 与 key 的映射，已存在则跳过。
@@ -136,7 +150,11 @@ func keyLock(key string) *sync.Mutex {
 }
 
 // Open 返回可用的缓存条目，文件缺失时会按原始 URL 重新下载。
+// 兼容带静态扩展名（/api/img/<key>.jpg）和旧版无扩展名（/api/img/<key>）两种地址。
 func Open(key string) (Entry, error) {
+	if base, _, hasExt := strings.Cut(key, "."); hasExt {
+		key = base
+	}
 	if !keyRe.MatchString(key) {
 		return Entry{}, errors.New("图片不存在")
 	}
