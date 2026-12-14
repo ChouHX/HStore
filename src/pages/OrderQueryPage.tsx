@@ -224,9 +224,12 @@ export function OrderQueryPage() {
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       {/* 商品缩略卡片：图 + 名称，点击可查看该商品 */}
+                      {/* 背景用内联 style：依赖库的未分层 a{background-color:transparent}
+                          会盖掉 Tailwind 的 bg-* 类 */}
                       <Link
                         to={it.goodsId ? `/?goods=${it.goodsId}` : "/"}
-                        className="group flex h-[52px] w-[52px] shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#f7f8fa]"
+                        className="group flex h-[52px] w-[52px] shrink-0 items-center justify-center overflow-hidden rounded-md"
+                        style={{ backgroundColor: "#f7f8fa" }}
                         title={it.goodsName}
                       >
                         {it.goodsImg ? (

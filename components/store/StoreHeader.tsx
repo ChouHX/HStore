@@ -261,12 +261,16 @@ export function StoreHeader({
               </div>
             </>
           ) : (
-            <Link
-              to="/login"
-              className="inline-flex h-7 items-center rounded-[2px] bg-[#165dff] px-3 text-[12px] font-medium text-white transition hover:bg-[#4080ff]"
+            /* 用 button 而不是 Link：依赖库（keycode-*.css）里有未分层的
+               a{background-color:transparent}，按 Cascade Layers 规则会盖掉
+               Tailwind utilities 层里的 bg-* 类，导致白字透明底看不见。 */
+            <button
+              type="button"
+              onClick={() => navigate("/login")}
+              className="inline-flex h-7 items-center rounded-[2px] bg-[#165dff] px-3 text-[12px] font-medium text-white transition hover:bg-[#4080ff] cursor-pointer"
             >
               登录 / 注册
-            </Link>
+            </button>
           )}
         </div>
 
