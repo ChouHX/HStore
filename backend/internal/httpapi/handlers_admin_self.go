@@ -132,6 +132,33 @@ func (a *API) handleAdminSelfProductsPost(w http.ResponseWriter, r *http.Request
 
 // ===== 自营卡密 =====
 
+// handleAdminSelfExport 导出 CSV：kind=products 导商品清单，kind=stocks 导卡密。
+// 筛选参数与列表页一致（goodsId/status/keyword），导出的是全部匹配行而非当前页。
+func (a *API) handleAdminSelfExport(w http.ResponseWriter, r *http.Request) {
+	if requireAdmin(w, r) == nil {
+		return
+	}
+	q := r.URL.Query()
+	kind := strings.TrimSpace(q.Get("kind"))
+	var (
+		body string
+		name string
+	)
+	switch kind {
+	case "stocks":
+		goodsID, _ := strconv.Atoi(q.Get("goodsId"))
+		body = store.ExportSelfStocksCSV(goodsID, q.Get("status"), q.Get("keyword"))
+		name = "self-stocks.csv"
+	default:
+		body = store.ExportSelfProductsCSV()
+		name = "self-products.csv"
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	// BOM 让 Excel 正确识别 UTF-8（卡密里常有中文商品名）
+	_, _ = w.Write([]byte("\uFEFF" + body))
+}
+
 // handleAdminSelfStocks 分页查看自营卡密。
 // 不带 goodsId 时返回全部自营商品的卡密。
 func (a *API) handleAdminSelfStocks(w http.ResponseWriter, r *http.Request) {

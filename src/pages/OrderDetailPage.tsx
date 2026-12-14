@@ -1,5 +1,5 @@
 import { Button, Card, Input, Message, Space, Spin, Tag } from "@arco-design/web-react";
-import { IconArrowLeft, IconCopy, IconDownload, IconRefresh } from "@arco-design/web-react/icon";
+import { IconArrowLeft, IconCopy, IconDownload, IconRefresh, IconTool } from "@arco-design/web-react/icon";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -485,20 +485,38 @@ export function OrderDetailPage() {
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-[13px] font-medium">卡券（{view.cards.length}）</span>
-                  {view.cards.length > 0 ? (
-                    <Space size={8}>
+                  <Space size={8}>
+                    {view.cards.length > 0 ? (
+                      <>
+                        <Button
+                          size="mini"
+                          icon={<IconCopy />}
+                          onClick={() => copy(view.cards.map(cardLine).join("\n"))}
+                        >
+                          复制全部
+                        </Button>
+                        <Button size="mini" icon={<IconDownload />} onClick={downloadTxt}>
+                          下载 TXT
+                        </Button>
+                      </>
+                    ) : null}
+                    {/* 管理员入口：拿着卡密去工具箱提取字段 / 算 2FA */}
+                    {user?.role === "admin" ? (
                       <Button
                         size="mini"
-                        icon={<IconCopy />}
-                        onClick={() => copy(view.cards.map(cardLine).join("\n"))}
+                        icon={<IconTool />}
+                        onClick={() =>
+                          navigate(
+                            `/admin/toolbox?cards=${encodeURIComponent(
+                              view.cards.map(cardLine).join("\n"),
+                            )}`,
+                          )
+                        }
                       >
-                        复制全部
+                        工具箱
                       </Button>
-                      <Button size="mini" icon={<IconDownload />} onClick={downloadTxt}>
-                        下载 TXT
-                      </Button>
-                    </Space>
-                  ) : null}
+                    ) : null}
+                  </Space>
                 </div>
                 {view.cards.length === 0 ? (
                   <div className="rounded border border-[#e5e6eb] px-3 py-4 text-center text-[12px] text-[#86909c]">

@@ -44,6 +44,9 @@ const OrdersSection = lazy(() =>
 const SettingsSection = lazy(() =>
   import("@/components/admin/SettingsSection").then((m) => ({ default: m.SettingsSection })),
 );
+const ToolboxSection = lazy(() =>
+  import("@/components/admin/ToolboxSection").then((m) => ({ default: m.ToolboxSection })),
+);
 
 const AccountOverview = lazy(() =>
   import("@/components/account/OverviewSection").then((m) => ({ default: m.OverviewSection })),
@@ -121,6 +124,7 @@ export function App() {
             <Route path="payment" element={<PaymentSettingsSection />} />
             <Route path="orders" element={<OrdersSection />} />
             <Route path="settings" element={<SettingsSection />} />
+            <Route path="toolbox" element={<ToolboxSection />} />
             {/* 旧路径兼容 */}
             <Route path="logs" element={<Navigate to="/admin/overview" replace />} />
             <Route path="payments" element={<PaymentsRedirect />} />

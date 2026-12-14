@@ -439,3 +439,100 @@ func itoa(v int) string {
 	}
 	return string(b[i:])
 }
+
+// ExportSelfProductsCSV 导出自营商品清单（含可用/已售库存），供对账与备份。
+func ExportSelfProductsCSV() string {
+	rows, e := db.Must().Query(`
+		SELECT p.goods_id, COALESCE(NULLIF(p.custom_name,''), p.name),
+		       p.final_price, p.cost_price, p.enabled,
+		       (SELECT COUNT(*) FROM self_stock s WHERE s.goods_id=p.goods_id AND s.status='available'),
+		       (SELECT COUNT(*) FROM self_stock s WHERE s.goods_id=p.goods_id AND s.status='sold'),
+		       p.updated_at
+		FROM products p
+		WHERE p.fulfillment='self'
+		ORDER BY p.goods_id`)
+	if e != nil {
+		return "goods_id,name,final_price,cost_price,enabled,stock_available,stock_sold,updated_at\n"
+	}
+	defer rows.Close()
+	var b strings.Builder
+	b.WriteString("goods_id,name,final_price,cost_price,enabled,stock_available,stock_sold,updated_at\n")
+	for rows.Next() {
+		var (
+			gid, enabled, avail, sold int
+			name                      string
+			final, cost               float64
+			updated                   int64
+		)
+		if rows.Scan(&gid, &name, &final, &cost, &enabled, &avail, &sold, &updated) != nil {
+			continue
+		}
+		b.WriteString(csvRow([]string{
+			strconvItoa(gid), name, TrimFloat(final), TrimFloat(cost),
+			boolTo01(enabled == 1), strconvItoa(avail), strconvItoa(sold), tsString(&updated),
+		}))
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// ExportSelfStocksCSV 导出自营卡密，筛选条件与列表页一致。
+//
+// 包含已售出的卡密：退款/对账时经常需要连订单号一起核对。
+func ExportSelfStocksCSV(goodsID int, status, keyword string) string {
+	where := []string{"1=1"}
+	args := []any{}
+	if goodsID > 0 {
+		where = append(where, "s.goods_id = ?")
+		args = append(args, goodsID)
+	}
+	if status != "" && status != "all" {
+		where = append(where, "s.status = ?")
+		args = append(args, status)
+	}
+	if kw := strings.TrimSpace(keyword); kw != "" {
+		where = append(where, "(s.content LIKE ? OR s.order_number LIKE ?)")
+		like := "%" + kw + "%"
+		args = append(args, like, like)
+	}
+	rows, e := db.Must().Query(`SELECT s.goods_id, COALESCE(NULLIF(p.custom_name,''), p.name),
+			s.content, s.status, COALESCE(s.order_number,''), COALESCE(s.source,''),
+			s.created_at, COALESCE(s.sold_at,0)
+		FROM self_stock s LEFT JOIN products p ON p.goods_id = s.goods_id
+		WHERE `+strings.Join(where, " AND ")+`
+		ORDER BY s.id ASC`, args...)
+	if e != nil {
+		return "goods_id,goods_name,content,status,order_number,source,created_at,sold_at\n"
+	}
+	defer rows.Close()
+	var b strings.Builder
+	b.WriteString("goods_id,goods_name,content,status,order_number,source,created_at,sold_at\n")
+	for rows.Next() {
+		var (
+			gid                          int
+			name                         string
+			content, st, orderNo, source string
+			created, sold                int64
+		)
+		if rows.Scan(&gid, &name, &content, &st, &orderNo, &source, &created, &sold) != nil {
+			continue
+		}
+		var soldPtr *int64
+		if sold > 0 {
+			soldPtr = &sold
+		}
+		b.WriteString(csvRow([]string{
+			strconvItoa(gid), name, content, st, orderNo, source, tsString(&created), tsString(soldPtr),
+		}))
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// boolTo01 把布尔转成 CSV 里的 0/1，方便 Excel 筛选。
+func boolTo01(v bool) string {
+	if v {
+		return "1"
+	}
+	return "0"
+}

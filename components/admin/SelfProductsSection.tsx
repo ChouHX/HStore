@@ -245,6 +245,9 @@ function ProductsTab({
         <Button size="small" loading={loading} onClick={onRefresh}>
           刷新
         </Button>
+        <Button size="small" onClick={() => window.open("/api/admin/self/export?kind=products", "_blank")}>
+          导出商品
+        </Button>
       </Space>
 
       <Table
@@ -530,6 +533,19 @@ function StocksTab({
         </Button>
         <Button size="small" loading={loading} onClick={load}>
           刷新
+        </Button>
+        <Button
+          size="small"
+          onClick={() => {
+            // 导出当前筛选的全部卡密（不是当前页）
+            const sp = new URLSearchParams({ kind: "stocks" });
+            if (goodsId > 0) sp.set("goodsId", String(goodsId));
+            if (status !== "all") sp.set("status", status);
+            if (keyword.trim()) sp.set("keyword", keyword.trim());
+            window.open(`/api/admin/self/export?${sp}`, "_blank");
+          }}
+        >
+          导出卡密
         </Button>
         {selected.length > 0 && (
           <Popconfirm title={`确认删除选中的 ${selected.length} 条卡密？`} onOk={removeBatch}>

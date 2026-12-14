@@ -106,6 +106,7 @@ func (a *API) routes() {
 	// 自营商品与自营卡密独立管理
 	a.mux.HandleFunc("GET /api/admin/self/products", a.handleAdminSelfProducts)
 	a.mux.HandleFunc("POST /api/admin/self/products", a.handleAdminSelfProductsPost)
+	a.mux.HandleFunc("GET /api/admin/self/export", a.handleAdminSelfExport)
 	a.mux.HandleFunc("GET /api/admin/self/stocks", a.handleAdminSelfStocks)
 	a.mux.HandleFunc("POST /api/admin/self/stocks", a.handleAdminSelfStocksPost)
 	a.mux.HandleFunc("POST /api/admin/self/stocks/upload", a.handleAdminSelfStocksUpload)
