@@ -38,7 +38,6 @@ const PopupAnnouncement = lazy(() =>
 interface Props {
   boards: StoreBoard[];
   configured: boolean;
-  lastSync: number | null;
   user: User | null;
   discount: number;
   announcements: Announcement[];
@@ -361,7 +360,6 @@ function StorePagination({
 export function ProductBrowser({
   boards,
   configured,
-  lastSync,
   user,
   discount,
   announcements,
@@ -761,7 +759,6 @@ export function ProductBrowser({
                     <div className="flex shrink-0 items-center gap-2">
                       <span className="hidden text-[12px] text-[#86909c] lg:inline">
                         共 {total} 件
-                        {lastSync && <span className="ml-3">更新于 {new Date(lastSync).toLocaleString("zh-CN")}</span>}
                       </span>
                       <div className="flex items-center gap-0.5">
                         <button

@@ -65,7 +65,6 @@ export function HomePage() {
     <ProductBrowser
       boards={data.boards ?? []}
       configured={data.configured}
-      lastSync={data.lastSync || null}
       user={sessionUser === undefined ? data.user : sessionUser}
       discount={data.discount ?? 1}
       announcements={data.announcements ?? []}
