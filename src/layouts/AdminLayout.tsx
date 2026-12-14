@@ -14,7 +14,6 @@ const NAV: NavItem[] = [
   { id: "announcements", href: "/admin/announcements", label: "公告管理" },
   { id: "payment", href: "/admin/payment", label: "支付设置" },
   { id: "settings", href: "/admin/settings", label: "系统设置" },
-  { id: "toolbox", href: "/admin/toolbox", label: "工具箱" },
 ];
 
 export function AdminLayout() {

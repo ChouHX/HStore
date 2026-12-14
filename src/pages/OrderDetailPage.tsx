@@ -500,22 +500,20 @@ export function OrderDetailPage() {
                         </Button>
                       </>
                     ) : null}
-                    {/* 管理员入口：拿着卡密去工具箱提取字段 / 算 2FA */}
-                    {user?.role === "admin" ? (
-                      <Button
-                        size="mini"
-                        icon={<IconTool />}
-                        onClick={() =>
-                          navigate(
-                            `/admin/toolbox?cards=${encodeURIComponent(
-                              view.cards.map(cardLine).join("\n"),
-                            )}`,
-                          )
-                        }
-                      >
-                        工具箱
-                      </Button>
-                    ) : null}
+                    {/* 拿着卡密去工具箱提取字段 / 算 2FA（工具箱是公开页面，游客也能用） */}
+                    <Button
+                      size="mini"
+                      icon={<IconTool />}
+                      onClick={() =>
+                        navigate(
+                          `/toolbox?cards=${encodeURIComponent(
+                            view.cards.map(cardLine).join("\n"),
+                          )}`,
+                        )
+                      }
+                    >
+                      工具箱
+                    </Button>
                   </Space>
                 </div>
                 {view.cards.length === 0 ? (

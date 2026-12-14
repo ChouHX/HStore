@@ -9,6 +9,9 @@ const PickupPage = lazy(() => import("@/src/pages/PickupPage").then((m) => ({ de
 const RedeemCenterPage = lazy(() =>
   import("@/src/pages/RedeemCenterPage").then((m) => ({ default: m.RedeemCenterPage })),
 );
+const ToolboxPage = lazy(() =>
+  import("@/src/pages/ToolboxPage").then((m) => ({ default: m.ToolboxPage })),
+);
 const CheckoutPage = lazy(() => import("@/src/pages/CheckoutPage").then((m) => ({ default: m.CheckoutPage })));
 const OrderDetailPage = lazy(() => import("@/src/pages/OrderDetailPage").then((m) => ({ default: m.OrderDetailPage })));
 
@@ -43,9 +46,6 @@ const OrdersSection = lazy(() =>
 );
 const SettingsSection = lazy(() =>
   import("@/components/admin/SettingsSection").then((m) => ({ default: m.SettingsSection })),
-);
-const ToolboxSection = lazy(() =>
-  import("@/components/admin/ToolboxSection").then((m) => ({ default: m.ToolboxSection })),
 );
 
 const AccountOverview = lazy(() =>
@@ -95,6 +95,7 @@ export function App() {
           <Route path="/pickup" element={<PickupPage />} />
           {/* 兑换中心：公开页，游客也可输入兑换码自动发货 */}
           <Route path="/redeem" element={<RedeemCenterPage />} />
+          <Route path="/toolbox" element={<ToolboxPage />} />
           <Route path="/pay/:token" element={<CheckoutPage />} />
           {/* 订单查询：公开页，游客凭订单号或联系方式查 */}
           <Route path="/orders" element={<OrderQueryPage />} />
@@ -124,7 +125,7 @@ export function App() {
             <Route path="payment" element={<PaymentSettingsSection />} />
             <Route path="orders" element={<OrdersSection />} />
             <Route path="settings" element={<SettingsSection />} />
-            <Route path="toolbox" element={<ToolboxSection />} />
+            <Route path="toolbox" element={<Navigate to="/toolbox" replace />} />
             {/* 旧路径兼容 */}
             <Route path="logs" element={<Navigate to="/admin/overview" replace />} />
             <Route path="payments" element={<PaymentsRedirect />} />

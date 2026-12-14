@@ -18,6 +18,7 @@ import {
   IconPoweroff,
   IconSearch,
   IconSettings,
+  IconTool,
   IconUser,
 } from "./icons";
 
@@ -28,7 +29,7 @@ const RichTextView = lazy(() =>
 interface Props {
   user: User | null;
   /** 当前页面标识：隐藏指向自身的入口按钮，改显示「返回商城」 */
-  active?: "store" | "pickup" | "redeem" | "orders";
+  active?: "store" | "pickup" | "redeem" | "orders" | "toolbox";
   searchQuery?: string;
   onSearch?: (q: string) => void;
   announcements?: Announcement[];
@@ -138,6 +139,7 @@ export function StoreHeader({
     else if (key === "home") navigate("/");
     else if (key === "pickup") navigate("/pickup");
     else if (key === "redeem") navigate("/redeem");
+    else if (key === "toolbox") navigate("/toolbox");
     else if (key === "login") navigate("/login");
     else if (key === "account") navigate("/account/overview");
     else if (key === "orders") navigate("/account/orders");
@@ -206,6 +208,12 @@ export function StoreHeader({
             <Link to="/orders" className={navBtnCls} aria-label="订单查询">
               <IconFile />
               <span className="hidden sm:inline">订单查询</span>
+            </Link>
+          )}
+          {active !== "toolbox" && (
+            <Link to="/toolbox" className={navBtnCls} aria-label="工具箱">
+              <IconTool />
+              <span className="hidden sm:inline">工具箱</span>
             </Link>
           )}
           {user ? (
@@ -317,6 +325,11 @@ export function StoreHeader({
                 {active !== "orders" && (
                   <button type="button" className={menuItemCls} onClick={() => onMenu("orderQuery")}>
                     <IconFile /> 订单查询
+                  </button>
+                )}
+                {active !== "toolbox" && (
+                  <button type="button" className={menuItemCls} onClick={() => onMenu("toolbox")}>
+                    <IconTool /> 工具箱
                   </button>
                 )}
                 {user ? (
