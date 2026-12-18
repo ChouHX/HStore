@@ -132,7 +132,10 @@ func (a *API) handleAdminSelfProductsPost(w http.ResponseWriter, r *http.Request
 
 // ===== 自营卡密 =====
 
-// handleAdminSelfExport 导出 CSV：kind=products 导商品清单，kind=stocks 导卡密。
+// handleAdminSelfExport 导出自营数据。
+//
+//	kind=stocks   → 纯文本 txt，一行一个卡密原文（不含商品名等列）
+//	kind=products → CSV 商品清单（含库存、售价，供对账）
 //
 // 筛选参数与列表页一致（goodsId/status/keyword），导出的是全部匹配行而非当前页；
 // 传了 ids（逗号分隔）时只导出勾选的那几条（后台「导出选中」）。
@@ -143,22 +146,21 @@ func (a *API) handleAdminSelfExport(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	kind := strings.TrimSpace(q.Get("kind"))
 	ids := queryIntList(r, "ids")
-	var (
-		body string
-		name string
-	)
-	switch kind {
-	case "stocks":
+
+	// 卡密导出：纯文本，一行一个
+	if kind == "stocks" {
 		goodsID, _ := strconv.Atoi(q.Get("goodsId"))
-		body = store.ExportSelfStocksCSV(goodsID, q.Get("status"), q.Get("keyword"), ids)
-		name = "self-stocks.csv"
-	default:
-		body = store.ExportSelfProductsCSV(ids)
-		name = "self-products.csv"
+		body := store.ExportSelfStockContents(goodsID, q.Get("status"), q.Get("keyword"), ids)
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="self-stocks.txt"`)
+		_, _ = w.Write([]byte(body))
+		return
 	}
+
+	body := store.ExportSelfProductsCSV(ids)
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	// BOM 让 Excel 正确识别 UTF-8（卡密里常有中文商品名）
+	w.Header().Set("Content-Disposition", `attachment; filename="self-products.csv"`)
+	// BOM 让 Excel 正确识别 UTF-8（商品名里有中文）
 	_, _ = w.Write([]byte("\uFEFF" + body))
 }
 

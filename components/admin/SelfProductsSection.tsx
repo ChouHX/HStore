@@ -554,6 +554,7 @@ function StocksTab({
         </Button>
         <Button
           size="small"
+          title="导出为 txt，一行一个卡密原文"
           onClick={() => {
             // 导出当前筛选的全部卡密（不是当前页）
             const sp = new URLSearchParams({ kind: "stocks" });
@@ -568,6 +569,7 @@ function StocksTab({
         {selected.length > 0 && (
           <Button
             size="small"
+            title="导出为 txt，一行一个卡密原文"
             onClick={() =>
               window.open(
                 `/api/admin/self/export?kind=stocks&ids=${selected.join(",")}`,

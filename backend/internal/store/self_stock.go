@@ -486,11 +486,8 @@ func ExportSelfProductsCSV(ids []int) string {
 	return b.String()
 }
 
-// ExportSelfStocksCSV 导出自营卡密，筛选条件与列表页一致。
-//
-// 包含已售出的卡密：退款/对账时经常需要连订单号一起核对。
-// ids 非空时只导出这些卡密（后台勾选导出，忽略其他筛选条件）。
-func ExportSelfStocksCSV(goodsID int, status, keyword string, ids []int) string {
+// selfStockExportWhere 拼导出用的筛选条件，与列表页口径一致。
+func selfStockExportWhere(goodsID int, status, keyword string, ids []int) (string, []any) {
 	where := []string{"1=1"}
 	args := []any{}
 	if len(ids) > 0 {
@@ -512,35 +509,33 @@ func ExportSelfStocksCSV(goodsID int, status, keyword string, ids []int) string 
 		like := "%" + kw + "%"
 		args = append(args, like, like)
 	}
-	rows, e := db.Must().Query(`SELECT s.goods_id, COALESCE(NULLIF(p.custom_name,''), p.name),
-			s.content, s.status, COALESCE(s.order_number,''), COALESCE(s.source,''),
-			s.created_at, COALESCE(s.sold_at,0)
-		FROM self_stock s LEFT JOIN products p ON p.goods_id = s.goods_id
-		WHERE `+strings.Join(where, " AND ")+`
-		ORDER BY s.id ASC`, args...)
+	return strings.Join(where, " AND "), args
+}
+
+// ExportSelfStockContents 导出卡密原文：纯文本、一行一个，不带商品名/状态等列。
+//
+// 这是分发卡密最常用的形态（直接拿去发用户，或用别的工具批量处理）。
+func ExportSelfStockContents(goodsID int, status, keyword string, ids []int) string {
+	cond, args := selfStockExportWhere(goodsID, status, keyword, ids)
+	rows, e := db.Must().Query(
+		`SELECT s.content FROM self_stock s WHERE `+cond+` ORDER BY s.id ASC`, args...)
 	if e != nil {
-		return "goods_id,goods_name,content,status,order_number,source,created_at,sold_at\n"
+		return ""
 	}
 	defer rows.Close()
 	var b strings.Builder
-	b.WriteString("goods_id,goods_name,content,status,order_number,source,created_at,sold_at\n")
 	for rows.Next() {
-		var (
-			gid                          int
-			name                         string
-			content, st, orderNo, source string
-			created, sold                int64
-		)
-		if rows.Scan(&gid, &name, &content, &st, &orderNo, &source, &created, &sold) != nil {
+		var content string
+		if rows.Scan(&content) != nil {
 			continue
 		}
-		var soldPtr *int64
-		if sold > 0 {
-			soldPtr = &sold
+		// 卡密里若带换行会破坏「一行一个」，压成空格
+		content = strings.ReplaceAll(strings.ReplaceAll(content, "\r", " "), "\n", " ")
+		content = strings.TrimSpace(content)
+		if content == "" {
+			continue
 		}
-		b.WriteString(csvRow([]string{
-			strconvItoa(gid), name, content, st, orderNo, source, tsString(&created), tsString(soldPtr),
-		}))
+		b.WriteString(content)
 		b.WriteString("\n")
 	}
 	return b.String()
