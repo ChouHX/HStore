@@ -70,6 +70,7 @@ function ProductsTab({
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<SelfProduct | null>(null);
+  const [selected, setSelected] = useState<number[]>([]);
   const [form] = Form.useForm();
 
   function openCreate() {
@@ -248,6 +249,19 @@ function ProductsTab({
         <Button size="small" onClick={() => window.open("/api/admin/self/export?kind=products", "_blank")}>
           导出商品
         </Button>
+        {selected.length > 0 && (
+          <Button
+            size="small"
+            onClick={() =>
+              window.open(
+                `/api/admin/self/export?kind=products&ids=${selected.join(",")}`,
+                "_blank",
+              )
+            }
+          >
+            导出选中（{selected.length}）
+          </Button>
+        )}
       </Space>
 
       <Table
@@ -257,6 +271,10 @@ function ProductsTab({
         data={items}
         scroll={{ x: 940 }}
         pagination={false}
+        rowSelection={{
+          selectedRowKeys: selected,
+          onChange: (keys) => setSelected(keys as number[]),
+        }}
         noDataElement={<Empty description="还没有自营商品，点击「新建自营商品」开始" />}
       />
 
@@ -547,6 +565,19 @@ function StocksTab({
         >
           导出卡密
         </Button>
+        {selected.length > 0 && (
+          <Button
+            size="small"
+            onClick={() =>
+              window.open(
+                `/api/admin/self/export?kind=stocks&ids=${selected.join(",")}`,
+                "_blank",
+              )
+            }
+          >
+            导出选中（{selected.length}）
+          </Button>
+        )}
         {selected.length > 0 && (
           <Popconfirm title={`确认删除选中的 ${selected.length} 条卡密？`} onOk={removeBatch}>
             <Button size="small" status="danger" loading={saving}>

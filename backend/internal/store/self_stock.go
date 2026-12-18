@@ -441,7 +441,17 @@ func itoa(v int) string {
 }
 
 // ExportSelfProductsCSV 导出自营商品清单（含可用/已售库存），供对账与备份。
-func ExportSelfProductsCSV() string {
+//
+// ids 非空时只导出这些商品（后台勾选导出）。
+func ExportSelfProductsCSV(ids []int) string {
+	where := "p.fulfillment='self'"
+	args := []any{}
+	if len(ids) > 0 {
+		where += " AND p.goods_id IN (" + placeholders(len(ids)) + ")"
+		for _, id := range ids {
+			args = append(args, id)
+		}
+	}
 	rows, e := db.Must().Query(`
 		SELECT p.goods_id, COALESCE(NULLIF(p.custom_name,''), p.name),
 		       p.final_price, p.cost_price, p.enabled,
@@ -449,8 +459,8 @@ func ExportSelfProductsCSV() string {
 		       (SELECT COUNT(*) FROM self_stock s WHERE s.goods_id=p.goods_id AND s.status='sold'),
 		       p.updated_at
 		FROM products p
-		WHERE p.fulfillment='self'
-		ORDER BY p.goods_id`)
+		WHERE `+where+`
+		ORDER BY p.goods_id`, args...)
 	if e != nil {
 		return "goods_id,name,final_price,cost_price,enabled,stock_available,stock_sold,updated_at\n"
 	}
@@ -479,9 +489,16 @@ func ExportSelfProductsCSV() string {
 // ExportSelfStocksCSV 导出自营卡密，筛选条件与列表页一致。
 //
 // 包含已售出的卡密：退款/对账时经常需要连订单号一起核对。
-func ExportSelfStocksCSV(goodsID int, status, keyword string) string {
+// ids 非空时只导出这些卡密（后台勾选导出，忽略其他筛选条件）。
+func ExportSelfStocksCSV(goodsID int, status, keyword string, ids []int) string {
 	where := []string{"1=1"}
 	args := []any{}
+	if len(ids) > 0 {
+		where = append(where, "s.id IN ("+placeholders(len(ids))+")")
+		for _, id := range ids {
+			args = append(args, id)
+		}
+	}
 	if goodsID > 0 {
 		where = append(where, "s.goods_id = ?")
 		args = append(args, goodsID)
