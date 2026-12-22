@@ -97,7 +97,7 @@ func Register(raw string) {
 		return
 	}
 	now := time.Now().UnixMilli()
-	if _, err := db.Must().Exec("INSERT OR IGNORE INTO image_cache(key, url, file, content_type, created_at, updated_at) VALUES(?,?,'','',?,?)", key, raw, now, now); err != nil {
+	if _, err := db.Must().Exec("INSERT INTO image_cache(key, url, file, content_type, created_at, updated_at) VALUES(?,?,'','',?,?) ON CONFLICT DO NOTHING", key, raw, now, now); err != nil {
 		registered.Delete(key)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -34,38 +35,130 @@ func DBPath() string {
 	return filepath.Join("data", "faka.db")
 }
 
+// DBLabel 返回给日志用的数据库标识。
+// PG 模式下只显示 host:port/dbname，绝不带账号密码。
+func DBLabel() string {
+	if !IsPostgres() {
+		return DBPath()
+	}
+	if u, err := url.Parse(PGDSN()); err == nil && u.Host != "" {
+		return "PostgreSQL " + u.Host + strings.TrimSuffix(u.Path, "/")
+	}
+	return "PostgreSQL"
+}
+
+// PGDSN 返回 PostgreSQL 连接串（环境变量 FAKA_PG_DSN）。
+//
+// 留空则用内置 SQLite（默认）。填写后整站切到 PostgreSQL：
+//   - Supabase：postgresql://postgres.<ref>:<pwd>@aws-1-<region>.pooler.supabase.com:6543/postgres
+//   - 自建 PG：postgresql://user:pwd@host:5432/dbname
+func PGDSN() string { return strings.TrimSpace(os.Getenv("FAKA_PG_DSN")) }
+
+// IsPostgres 当前是否跑在 PostgreSQL 上。
+func IsPostgres() bool { return PGDSN() != "" }
+
+// normalizePGDSN 补上 PostgreSQL 需要的连接参数。
+//
+// Supabase 的 6543 是 transaction pooler（pgbouncer）：不支持 prepared
+// statement 缓存，必须走 simple protocol，否则会报
+// "prepared statement already exists"。自建 PG 不需要这个。
+// NormalizePGDSN 供外部（如迁移工具）复用同一套 DSN 规整逻辑。
+func NormalizePGDSN(dsn string) string { return normalizePGDSN(dsn) }
+
+func normalizePGDSN(dsn string) string {
+	low := strings.ToLower(dsn)
+	isPooler := strings.Contains(low, "pooler.supabase.com") || strings.Contains(dsn, ":6543")
+	if isPooler && !strings.Contains(low, "default_query_exec_mode") {
+		sep := "?"
+		if strings.Contains(dsn, "?") {
+			sep = "&"
+		}
+		dsn += sep + "default_query_exec_mode=simple_protocol"
+	}
+	return dsn
+}
+
+// ResetForTest 在 PG 测试模式下清空 public schema。
+//
+// 各测试包（store / service / httpapi / db）共享同一个 PG database，
+// 而 SQLite 模式下每个包有独立临时文件。不清空的话，跨包数据会互相
+// 污染（例如重复的 goods_id 触发 products_pkey 冲突）。
+func ResetForTest() {
+	if !IsPostgres() {
+		return
+	}
+	registerPGDriver()
+	c, err := sql.Open("pgxq", normalizePGDSN(PGDSN()))
+	if err != nil {
+		return
+	}
+	defer c.Close()
+	_, _ = c.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+}
+
 // Open 打开（并初始化）数据库，进程内单例。
+//
+// 配置了 FAKA_PG_DSN 就走 PostgreSQL，否则走内置 SQLite。
 func Open() (*sql.DB, error) {
 	once.Do(func() {
-		path := DBPath()
-		_ = os.MkdirAll(filepath.Dir(path), 0o755)
-		dsn := "file:" + filepath.ToSlash(path) +
-			"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(ON)"
-		conn, err = sql.Open("sqlite", dsn)
-		if err != nil {
+		if dsn := PGDSN(); dsn != "" {
+			openPostgres(dsn)
 			return
 		}
-		// WAL 允许多读一写：给 4 个连接，避免「一条连接被卡住 → 整站所有接口全挂」。
-		// 之前是 1，一旦某次请求把连接占住不放（网络/驱动异常），全站 DB 调用会永久排队。
-		// 写并发靠 busy_timeout(10000) 串行化，不会出现写冲突报错。
-		conn.SetMaxOpenConns(4)
-		conn.SetMaxIdleConns(4)
-		conn.SetConnMaxLifetime(30 * time.Minute)
-		if err = conn.Ping(); err != nil {
-			return
-		}
-		if err = createTables(conn); err != nil {
-			return
-		}
-		if err = migrate(conn); err != nil {
-			return
-		}
-		if err = seed(conn); err != nil {
-			return
-		}
-		backfillRootCategory(conn)
+		openSQLite()
 	})
 	return conn, err
+}
+
+func openSQLite() {
+	path := DBPath()
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	dsn := "file:" + filepath.ToSlash(path) +
+		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(ON)"
+	conn, err = sql.Open("sqlite", dsn)
+	if err != nil {
+		return
+	}
+	// WAL 允许多读一写：给 4 个连接，避免「一条连接被卡住 → 整站所有接口全挂」。
+	// 之前是 1，一旦某次请求把连接占住不放（网络/驱动异常），全站 DB 调用会永久排队。
+	// 写并发靠 busy_timeout(10000) 串行化，不会出现写冲突报错。
+	conn.SetMaxOpenConns(4)
+	conn.SetMaxIdleConns(4)
+	conn.SetConnMaxLifetime(30 * time.Minute)
+	finishOpen()
+}
+
+func openPostgres(dsn string) {
+	registerPGDriver()
+	conn, err = sql.Open("pgxq", normalizePGDSN(dsn))
+	if err != nil {
+		return
+	}
+	// PG 是真并发：多个写者互不阻塞，连接数可以放开些。
+	conn.SetMaxOpenConns(20)
+	conn.SetMaxIdleConns(8)
+	conn.SetConnMaxLifetime(30 * time.Minute)
+	finishOpen()
+}
+
+// finishOpen 是所有驱动共用的初始化收尾。
+func finishOpen() {
+	if err != nil {
+		return
+	}
+	if err = conn.Ping(); err != nil {
+		return
+	}
+	if err = createTables(conn); err != nil {
+		return
+	}
+	if err = migrate(conn); err != nil {
+		return
+	}
+	if err = seed(conn); err != nil {
+		return
+	}
+	backfillRootCategory(conn)
 }
 
 // Close 关闭连接池。主要给测试用：Windows 上不关闭连接，临时目录删不掉。
@@ -486,12 +579,37 @@ CREATE INDEX IF NOT EXISTS idx_redeem_failures ON redeem_failures(uid, created_a
 `
 
 func createTables(db *sql.DB) error {
+	if IsPostgres() {
+		// 先装 SQL 兼容函数（ROUND(double,int) 等），再建表
+		if _, e := db.Exec(pgInitSQL); e != nil {
+			return e
+		}
+		_, e := db.Exec(schemaPG)
+		return e
+	}
 	_, e := db.Exec(schema)
 	return e
 }
 
 // columns 返回表的列名集合。
 func columns(db *sql.DB, table string) (map[string]bool, error) {
+	if IsPostgres() {
+		rows, e := db.Query(
+			"SELECT column_name FROM information_schema.columns WHERE table_name = $1", table)
+		if e != nil {
+			return nil, e
+		}
+		defer rows.Close()
+		out := map[string]bool{}
+		for rows.Next() {
+			var name string
+			if e := rows.Scan(&name); e != nil {
+				return nil, e
+			}
+			out[name] = true
+		}
+		return out, rows.Err()
+	}
 	rows, e := db.Query("PRAGMA table_info(" + table + ")")
 	if e != nil {
 		return nil, e
@@ -511,6 +629,17 @@ func columns(db *sql.DB, table string) (map[string]bool, error) {
 	return out, rows.Err()
 }
 
+// pgType 把 SQLite 的类型声明翻译成 PostgreSQL 的。
+//
+// SQLite 的 REAL 是 8 字节浮点，PG 的 REAL 是 4 字节 float4（精度会掉，
+// 例如 5.84 变成 5.840000152587891）；SQLite 的 INTEGER 是 64 位，
+// PG 的 INTEGER 是 32 位。所以这里统一替换。
+func pgType(def string) string {
+	def = strings.ReplaceAll(def, "REAL", "DOUBLE PRECISION")
+	def = strings.ReplaceAll(def, "INTEGER", "BIGINT")
+	return def
+}
+
 func addColumns(db *sql.DB, table string, defs [][2]string) error {
 	cols, e := columns(db, table)
 	if e != nil {
@@ -520,7 +649,11 @@ func addColumns(db *sql.DB, table string, defs [][2]string) error {
 		if cols[d[0]] {
 			continue
 		}
-		if _, e := db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, d[0], d[1])); e != nil {
+		typ := d[1]
+		if IsPostgres() {
+			typ = pgType(typ)
+		}
+		if _, e := db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, d[0], typ)); e != nil {
 			return e
 		}
 	}
@@ -997,10 +1130,20 @@ func migrate(db *sql.DB) error {
 	}
 	// 历史 USDT 单没有 order_no，回填成与其它渠道一致的格式（US + 时间 + 随机）。
 	// 用 rowid 做种子，保证回填唯一且幂等（已填过的不再动）。
-	if _, e := db.Exec(`UPDATE crypto_orders
+	backfill := `UPDATE crypto_orders
 		SET order_no = 'US' || strftime('%Y%m%d%H%M%S', created_at/1000, 'unixepoch', 'localtime')
 		    || printf('%010X', id * 2654435761 % 1099511627776)
-		WHERE COALESCE(order_no,'') = ''`); e != nil {
+		WHERE COALESCE(order_no,'') = ''`
+	if IsPostgres() {
+		// PG 没有 strftime / printf：用 to_char + to_hex 等价实现。
+		// 时区固定 Asia/Shanghai，与 SQLite 的 'localtime' 保持一致。
+		backfill = `UPDATE crypto_orders
+			SET order_no = 'US'
+			    || to_char(to_timestamp(created_at/1000) AT TIME ZONE 'Asia/Shanghai', 'YYYYMMDDHH24MISS')
+			    || upper(lpad(to_hex((id * 2654435761) % 1099511627776), 10, '0'))
+			WHERE COALESCE(order_no,'') = ''`
+	}
+	if _, e := db.Exec(backfill); e != nil {
 		return e
 	}
 	if _, e := db.Exec("CREATE INDEX IF NOT EXISTS idx_crypto_orders_no ON crypto_orders(order_no)"); e != nil {
@@ -1080,6 +1223,24 @@ func migrate(db *sql.DB) error {
 		return e
 	}
 
+	if IsPostgres() {
+		// PG 的触发器语法与 SQLite 不同：要先建一个函数，再绑到表上。
+		// 语义保持一致——账本只增不改，UPDATE/DELETE 直接报错。
+		_, e := db.Exec(`
+CREATE OR REPLACE FUNCTION ledger_immutable() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'ledger is immutable';
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS ledger_no_update ON ledger;
+CREATE TRIGGER ledger_no_update BEFORE UPDATE ON ledger
+  FOR EACH ROW EXECUTE FUNCTION ledger_immutable();
+DROP TRIGGER IF EXISTS ledger_no_delete ON ledger;
+CREATE TRIGGER ledger_no_delete BEFORE DELETE ON ledger
+  FOR EACH ROW EXECUTE FUNCTION ledger_immutable();
+`)
+		return e
+	}
 	_, e := db.Exec(`
 CREATE TRIGGER IF NOT EXISTS ledger_no_update
   BEFORE UPDATE ON ledger BEGIN SELECT RAISE(ABORT, 'ledger is immutable'); END;
@@ -1184,7 +1345,7 @@ func seed(db *sql.DB) error {
 		if kv[1] == "" {
 			continue
 		}
-		if _, e := db.Exec("INSERT OR IGNORE INTO sync_meta(key, value) VALUES(?, ?)", kv[0], kv[1]); e != nil {
+		if _, e := db.Exec("INSERT INTO sync_meta(key, value) VALUES(?, ?) ON CONFLICT DO NOTHING", kv[0], kv[1]); e != nil {
 			return e
 		}
 	}
@@ -1213,7 +1374,7 @@ func seed(db *sql.DB) error {
 		if uid == "" {
 			continue
 		}
-		if _, e := db.Exec("INSERT OR IGNORE INTO bybit_pool(sub_uid, chain, status, updated_at) VALUES(?, 'TRX', 'available', ?)", uid, now); e != nil {
+		if _, e := db.Exec("INSERT INTO bybit_pool(sub_uid, chain, status, updated_at) VALUES(?, 'TRX', 'available', ?) ON CONFLICT DO NOTHING", uid, now); e != nil {
 			return e
 		}
 	}

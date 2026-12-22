@@ -19,8 +19,7 @@ func TestPickPoolSlotDoesNotFreeze(t *testing.T) {
 	d := db.Must()
 	nowMs := time.Now().UnixMilli()
 
-	_, _ = d.Exec(`INSERT OR IGNORE INTO bybit_pool(id, sub_uid, address_trx, address_evm, chain, status, updated_at)
-		VALUES(960,'uid-960','TTrx960','0xevm960','TRX','available',?)`, nowMs)
+	_, _ = d.Exec(`INSERT INTO bybit_pool(id, sub_uid, address_trx, address_evm, chain, status, updated_at) VALUES(960,'uid-960','TTrx960','0xevm960','TRX','available',?) ON CONFLICT DO NOTHING`, nowMs)
 
 	// 连续取 5 次都不应把地址锁住
 	for i := 0; i < 5; i++ {
@@ -66,10 +65,8 @@ func TestUniqueAmountAcrossConcurrentOrders(t *testing.T) {
 	}
 	d := db.Must()
 	nowMs := time.Now().UnixMilli()
-	_, _ = d.Exec(`INSERT OR IGNORE INTO bybit_pool(id, sub_uid, address_trx, chain, status, updated_at)
-		VALUES(961,'uid-961','TTrx961','TRX','available',?)`, nowMs)
-	_, _ = d.Exec(`INSERT OR IGNORE INTO users(uid, username, balance, created_at, updated_at)
-		VALUES(961,'amt_test',0,?,?)`, nowMs, nowMs)
+	_, _ = d.Exec(`INSERT INTO bybit_pool(id, sub_uid, address_trx, chain, status, updated_at) VALUES(961,'uid-961','TTrx961','TRX','available',?) ON CONFLICT DO NOTHING`, nowMs)
+	_, _ = d.Exec(`INSERT INTO users(uid, username, balance, created_at, updated_at) VALUES(961,'amt_test',0,?,?) ON CONFLICT DO NOTHING`, nowMs, nowMs)
 
 	// 测试共用同一个库文件，上一轮残留的 961 号池订单会占用随机金额导致建单失败
 	_, _ = d.Exec(`DELETE FROM crypto_orders WHERE pool_id=961`)
@@ -132,8 +129,7 @@ func TestExpireDoesNotBlockPool(t *testing.T) {
 	}
 	d := db.Must()
 	nowMs := time.Now().UnixMilli()
-	_, _ = d.Exec(`INSERT OR IGNORE INTO bybit_pool(id, sub_uid, address_trx, chain, status, updated_at)
-		VALUES(962,'uid-962','TTrx962','TRX','available',?)`, nowMs)
+	_, _ = d.Exec(`INSERT INTO bybit_pool(id, sub_uid, address_trx, chain, status, updated_at) VALUES(962,'uid-962','TTrx962','TRX','available',?) ON CONFLICT DO NOTHING`, nowMs)
 
 	// 建一个已经过期的单
 	id := InsertCryptoOrder(961, 962, "uid-962", "TTrx962", "TRX",
@@ -166,10 +162,8 @@ func TestUniqueAmountConcurrent(t *testing.T) {
 	}
 	d := db.Must()
 	nowMs := time.Now().UnixMilli()
-	_, _ = d.Exec(`INSERT OR IGNORE INTO bybit_pool(id, sub_uid, address_trx, chain, status, updated_at)
-		VALUES(963,'uid-963','TTrx963','TRX','available',?)`, nowMs)
-	_, _ = d.Exec(`INSERT OR IGNORE INTO users(uid, username, balance, created_at, updated_at)
-		VALUES(963,'conc_test',0,?,?)`, nowMs, nowMs)
+	_, _ = d.Exec(`INSERT INTO bybit_pool(id, sub_uid, address_trx, chain, status, updated_at) VALUES(963,'uid-963','TTrx963','TRX','available',?) ON CONFLICT DO NOTHING`, nowMs)
+	_, _ = d.Exec(`INSERT INTO users(uid, username, balance, created_at, updated_at) VALUES(963,'conc_test',0,?,?) ON CONFLICT DO NOTHING`, nowMs, nowMs)
 	// 清掉上一轮残留，否则随机金额可能撞上历史单的 UNIQUE 约束
 	_, _ = d.Exec(`DELETE FROM crypto_orders WHERE pool_id=963`)
 

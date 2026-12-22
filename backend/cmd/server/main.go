@@ -48,7 +48,7 @@ func main() {
 		log.Printf("[hstore] 家宽节点 token 文件写入失败: %v", err)
 	}
 
-	log.Printf("[hstore] 数据库: %s", db.DBPath())
+	log.Printf("[hstore] 数据库: %s", db.DBLabel())
 
 	addr := getenv("FAKA_ADDR", "127.0.0.1")
 	port := getenv("PORT", "3001")

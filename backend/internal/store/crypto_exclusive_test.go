@@ -21,8 +21,7 @@ func setupPool(t *testing.T, ids ...int) {
 	d := db.Must()
 	nowMs := time.Now().UnixMilli()
 	for _, id := range ids {
-		_, _ = d.Exec(`INSERT OR IGNORE INTO bybit_pool(id, sub_uid, address_trx, address_evm, chain, status, updated_at)
-			VALUES(?,?,?,?,?, 'available', ?)`,
+		_, _ = d.Exec(`INSERT INTO bybit_pool(id, sub_uid, address_trx, address_evm, chain, status, updated_at) VALUES(?,?,?,?,?, 'available', ?) ON CONFLICT DO NOTHING`,
 			id, "uid-"+itoaTest(id), "TTrx"+itoaTest(id), "0xevm"+itoaTest(id), "TRX", nowMs)
 	}
 }

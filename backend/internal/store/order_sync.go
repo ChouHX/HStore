@@ -157,8 +157,8 @@ func ApplyOrderSync(number string, detail model.OrderDetail) error {
 		return err
 	}
 	if status == 4 && IsShortageResult(detail.Result) {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO order_notifications(order_number,kind,status,created_at,updated_at)
-			VALUES(?, 'shortage', 'pending', ?, ?)`, number, now(), now()); err != nil {
+		if _, err := tx.Exec(`INSERT INTO order_notifications(order_number,kind,status,created_at,updated_at)
+			VALUES(?, 'shortage', 'pending', ?, ?) ON CONFLICT DO NOTHING`, number, now(), now()); err != nil {
 			return err
 		}
 	}
@@ -280,9 +280,10 @@ type ShortageNotification struct {
 
 // EnsureShortageNotifications backfills orders confirmed before this feature was deployed.
 func EnsureShortageNotifications() error {
-	_, err := db.Must().Exec(`INSERT OR IGNORE INTO order_notifications(order_number,kind,status,created_at,updated_at)
+	_, err := db.Must().Exec(`INSERT INTO order_notifications(order_number,kind,status,created_at,updated_at)
 		SELECT order_number,'shortage','pending',created_at,updated_at FROM orders
-		WHERE upstream_order_no<>'' AND status=4 AND (result LIKE '%缺货%' OR result LIKE '%库存不足%')`)
+		WHERE upstream_order_no<>'' AND status=4 AND (result LIKE '%缺货%' OR result LIKE '%库存不足%')
+		ON CONFLICT DO NOTHING`)
 	return err
 }
 
@@ -343,6 +344,17 @@ func CompleteShortageNotification(orderNumber string, sendErr error) error {
 }
 
 func RecordShortageRecipient(orderNumber, recipient string) error {
+	// SQLite 的 json_insert / json_each 在 PG 里没有对应函数，用 jsonb 运算符重写：
+	//   json_insert(arr,'$[#]',x)        → arr::jsonb || to_jsonb(x::text)
+	//   NOT EXISTS (SELECT ... json_each) → NOT EXISTS (SELECT ... jsonb_array_elements_text)
+	if db.IsPostgres() {
+		_, err := db.Must().Exec(`UPDATE order_notifications
+			SET sent_recipients=(sent_recipients::jsonb || to_jsonb(?::text))::text,updated_at=?
+			WHERE order_number=? AND kind='shortage' AND status='sending'
+			AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(sent_recipients::jsonb) AS v WHERE v=?)`,
+			recipient, now(), orderNumber, recipient)
+		return err
+	}
 	_, err := db.Must().Exec(`UPDATE order_notifications
 		SET sent_recipients=json_insert(sent_recipients,'$[#]',?),updated_at=?
 		WHERE order_number=? AND kind='shortage' AND status='sending'

@@ -11,6 +11,8 @@ services:
       PORT: "3001"
       FAKA_ADDR: "0.0.0.0"
       FAKA_DB_PATH: "/data/faka.db"
+      # PostgreSQL 连接串（留空则用内置 SQLite）。Supabase 6543 会自动加 simple_protocol。
+      FAKA_PG_DSN: "${FAKA_PG_DSN:-}"
       TZ: "${TZ:-Asia/Shanghai}"
       # 绕过上游 WAF：经家宽 SOCKS5 隧道出网（见 docs/waf-tunnel.md）
       HTTPS_PROXY: "${HTTPS_PROXY:-socks5://172.20.0.1:18080}"

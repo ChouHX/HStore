@@ -13,7 +13,7 @@
 > 全部在「管理后台」维护（写入 SQLite 的 `sync_meta`）；
 > 会话签名密钥首次启动随机生成并落库；WAF 放行 Cookie 由 Go 用 goja 直接执行站点挑战脚本获取，
 > **不需要浏览器、不需要 Node、不需要人工填 Cookie**。
-> 仅剩的运行时变量只有 `PORT` / `FAKA_ADDR` / `FAKA_DB_PATH`（都有合理默认值）。
+> 仅剩的运行时变量只有 `PORT` / `FAKA_ADDR` / `FAKA_DB_PATH` / `FAKA_PG_DSN`（都有合理默认值）。
 
 ## 技术栈
 
@@ -22,7 +22,7 @@
 | 前端 | **Vite 7 + React 19 + React Router 7**（纯 SPA，无 SSR） |
 | 后端 | **Go 1.23**（`backend/`，`net/http` + 纯 Go SQLite，无 cgo） |
 | UI | **Arco Design**（`@arco-design/web-react`）+ Tailwind CSS 4（`@tailwindcss/vite`） |
-| 数据库 | SQLite（`modernc.org/sqlite`，WAL 模式） |
+| 数据库 | SQLite（`modernc.org/sqlite`，WAL 模式）默认；设 `FAKA_PG_DSN` 切 PostgreSQL（Supabase 或自建） |
 | 部署 | 前端产物 `go:embed` 进二进制，单文件运行 |
 | 对接 | 天启云商开放平台 API 3.0（MD5 签名）、支付宝 OpenAPI v3（RSA-SHA256）、Bybit 子账户、IMAP / Graph 邮箱取件 |
 
@@ -69,6 +69,32 @@ npm run build:all
 | 账号 | 密码 | 角色 | 入口 |
 | --- | --- | --- | --- |
 | `admin` | `admin123` | 管理员 | `/admin/overview` |
+
+### PostgreSQL（可选）
+
+默认用内置 SQLite（单文件，零配置）。高并发写入时 SQLite 只有一个写者，
+会出现 `database is locked`；此时可设 `FAKA_PG_DSN` 切到 PostgreSQL：
+
+```bash
+# Supabase（6543 是 transaction pooler，程序会自动加 simple_protocol）
+FAKA_PG_DSN='postgresql://postgres.<ref>:<password>@aws-1-<region>.pooler.supabase.com:6543/postgres'
+
+# 自建 PostgreSQL
+FAKA_PG_DSN='postgresql://user:pass@host:5432/dbname?sslmode=disable'
+```
+
+密码里的 `@` 等特殊字符要 URL 编码（`@` → `%40`）。留空则继续用 SQLite。
+表结构在首次启动时自动创建（与 SQLite 同一套 schema 的 PG 版本）。
+
+**从 SQLite 迁数据**（在能同时访问两边的地方执行）：
+
+```bash
+cd backend
+go run ./cmd/sqlite2pg -sqlite /path/to/faka.db -pg "$FAKA_PG_DSN"
+```
+
+工具会先建好 PG 表结构，再清空并整库灌入 SQLite 数据（26 张表），最后把
+自增序列 `setval` 到当前最大值。重复执行等价于「以 SQLite 为准重新覆盖」。
 
 ### Docker 一键部署（GHCR）
 

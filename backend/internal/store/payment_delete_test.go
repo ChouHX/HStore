@@ -114,8 +114,7 @@ func TestDeleteCryptoOrder(t *testing.T) {
 	}
 	d := db.Must()
 	nowMs := time.Now().UnixMilli()
-	_, _ = d.Exec(`INSERT OR IGNORE INTO bybit_pool(id, sub_uid, address_trx, address_evm, chain, status, updated_at)
-		VALUES(980,'uid-980','TTrx980','0xevm980','TRX','available',?)`, nowMs)
+	_, _ = d.Exec(`INSERT INTO bybit_pool(id, sub_uid, address_trx, address_evm, chain, status, updated_at) VALUES(980,'uid-980','TTrx980','0xevm980','TRX','available',?) ON CONFLICT DO NOTHING`, nowMs)
 
 	id := InsertCryptoOrder(1, 980, "uid-980", "TTrx980", "TRX", 10, "1.4", "1.401", 7.1, 9.95, nowMs+60*1000)
 	if id == 0 {

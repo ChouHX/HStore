@@ -173,7 +173,7 @@ func ImportSelfStockReader(goodsID int, r io.Reader, source, sourceID string) (i
 		defer func() { _ = tx.Rollback() }()
 
 		stmt, e := tx.Prepare(
-			"INSERT OR IGNORE INTO self_stock(goods_id, content, status, source, source_id, created_at) VALUES(?,?,?,?,?,?)",
+			"INSERT INTO self_stock(goods_id, content, status, source, source_id, created_at) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING",
 		)
 		if e != nil {
 			return e

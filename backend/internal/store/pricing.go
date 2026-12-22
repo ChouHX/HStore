@@ -115,14 +115,13 @@ func CreateRule(in RuleInput) *model.PricingRule {
 		in.Multiplier = 1
 	}
 	ts := now()
-	res, e := db.Must().Exec(`INSERT INTO pricing_rules(name, scope, scope_id, formula_type, amount, percent, multiplier, fixed, rounding, priority, enabled, created_at, updated_at)
+	id, _, e := insertReturningID(db.Must(), "id", `INSERT INTO pricing_rules(name, scope, scope_id, formula_type, amount, percent, multiplier, fixed, rounding, priority, enabled, created_at, updated_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		in.Name, in.Scope, in.ScopeID, in.FormulaType, in.Amount, in.Percent, in.Multiplier,
 		in.Fixed, in.Rounding, in.Priority, in.Enabled, ts, ts)
 	if e != nil {
 		return nil
 	}
-	id, _ := res.LastInsertId()
 	return GetRule(int(id))
 }
 

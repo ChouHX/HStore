@@ -16,6 +16,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	_ = os.Setenv("FAKA_DB_PATH", filepath.Join(dir, "service-test.db"))
+	db.ResetForTest()
 	if _, err := db.Open(); err != nil {
 		panic(err)
 	}
@@ -37,20 +38,20 @@ func TestSettleExpiredCryptoOrder(t *testing.T) {
 
 	nowMs := time.Now().UnixMilli()
 	// 准备一个可用地址池与用户
-	_, _ = d.Exec("INSERT OR IGNORE INTO bybit_pool(id, sub_uid, chain, status, updated_at) VALUES(900,'svc-uid-900','TRX','available',?)", nowMs)
-	_, _ = d.Exec("INSERT OR IGNORE INTO users(uid, username, balance, created_at, updated_at) VALUES(900,'svc_test',10,?,?)", nowMs, nowMs)
+	_, _ = d.Exec("INSERT INTO bybit_pool(id, sub_uid, chain, status, updated_at) VALUES(900,'svc-uid-900','TRX','available',?) ON CONFLICT DO NOTHING", nowMs)
+	_, _ = d.Exec("INSERT INTO users(uid, username, balance, created_at, updated_at) VALUES(900,'svc_test',10,?,?) ON CONFLICT DO NOTHING", nowMs, nowMs)
 
 	created := nowMs - 40*60*1000 // 40 分钟前创建，已过期
 	expires := created + 30*60*1000
 
-	res, err := d.Exec(`INSERT INTO crypto_orders
+	// 用 RETURNING id 取主键：PG 不支持 LastInsertId（SQLite 3.35+ 也支持 RETURNING）
+	var id int
+	if err := d.QueryRow(`INSERT INTO crypto_orders
 		(uid,pool_id,sub_uid,address,chain,requested_cny,requested_usdt,usdt_amount,rate,credit_cny,status,expires_at,created_at)
-		VALUES(900,900,'svc-uid-900','TExpiredAddr','TRX',7,'1.00','1.0001',7,7,'expired',?,?)`, expires, created)
-	if err != nil {
+		VALUES(900,900,'svc-uid-900','TExpiredAddr','TRX',7,'1.00','1.0001',7,7,'expired',?,?)
+		RETURNING id`, expires, created).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	id64, _ := res.LastInsertId()
-	id := int(id64)
 
 	order := store.GetCryptoOrder(id)
 	if order == nil || order.Status != "expired" {
@@ -92,17 +93,16 @@ func TestSettleCryptoOrderIsIdempotent(t *testing.T) {
 	d := db.Must()
 
 	nowMs := time.Now().UnixMilli()
-	_, _ = d.Exec("INSERT OR IGNORE INTO bybit_pool(id, sub_uid, chain, status, updated_at) VALUES(901,'svc-uid-901','TRX','available',?)", nowMs)
-	_, _ = d.Exec("INSERT OR IGNORE INTO users(uid, username, balance, created_at, updated_at) VALUES(901,'svc_test2',0,?,?)", nowMs, nowMs)
+	_, _ = d.Exec("INSERT INTO bybit_pool(id, sub_uid, chain, status, updated_at) VALUES(901,'svc-uid-901','TRX','available',?) ON CONFLICT DO NOTHING", nowMs)
+	_, _ = d.Exec("INSERT INTO users(uid, username, balance, created_at, updated_at) VALUES(901,'svc_test2',0,?,?) ON CONFLICT DO NOTHING", nowMs, nowMs)
 
-	res, err := d.Exec(`INSERT INTO crypto_orders
+	var id int
+	if err := d.QueryRow(`INSERT INTO crypto_orders
 		(uid,pool_id,sub_uid,address,chain,requested_cny,requested_usdt,usdt_amount,rate,credit_cny,status,expires_at,created_at)
-		VALUES(901,901,'svc-uid-901','TIdemAddr','TRX',7,'1.00','2.0002',7,14,'waiting',?,?)`, nowMs+1800000, nowMs)
-	if err != nil {
+		VALUES(901,901,'svc-uid-901','TIdemAddr','TRX',7,'1.00','2.0002',7,14,'waiting',?,?)
+		RETURNING id`, nowMs+1800000, nowMs).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	id64, _ := res.LastInsertId()
-	id := int(id64)
 
 	order := store.GetCryptoOrder(id)
 	store.SettleCryptoOrder(order, "TX-IDEM-1", "2.0002", "首次")

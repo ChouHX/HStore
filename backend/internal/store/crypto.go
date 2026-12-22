@@ -237,7 +237,7 @@ func AddPoolUID(subUID string) bool {
 	if subUID == "" {
 		return false
 	}
-	res, e := db.Must().Exec("INSERT OR IGNORE INTO bybit_pool(sub_uid, chain, status, updated_at) VALUES(?, ?, 'available', ?)",
+	res, e := db.Must().Exec("INSERT INTO bybit_pool(sub_uid, chain, status, updated_at) VALUES(?, ?, 'available', ?) ON CONFLICT DO NOTHING",
 		subUID, GetCryptoConfig().Chain, now())
 	SyncPoolUIDsSetting()
 	if e != nil {
@@ -440,11 +440,10 @@ func InsertCryptoOrder(uid, poolID int, subUID, address, chain string, cny float
 	amount := usdtAmount
 	credit := creditCny
 	for i := 0; i < 20; i++ {
-		res, e := d.Exec(`INSERT INTO crypto_orders(uid,order_no,pool_id,sub_uid,address,chain,requested_cny,requested_usdt,usdt_amount,rate,credit_cny,status,expires_at,created_at)
+		id, inserted, e := insertReturningID(d, "id", `INSERT INTO crypto_orders(uid,order_no,pool_id,sub_uid,address,chain,requested_cny,requested_usdt,usdt_amount,rate,credit_cny,status,expires_at,created_at)
 			VALUES(?,?,?,?,?,?,?,?,?,?,?,'waiting',?,?)`,
 			uid, NewOrderNo(PrefixCrypto), poolID, subUID, address, chain, cny, requestedUsdt, amount, rate, credit, expires, now())
-		if e == nil {
-			id, _ := res.LastInsertId()
+		if e == nil && inserted {
 			_, _ = d.Exec("UPDATE bybit_pool SET current_order_id=? WHERE id=?", id, poolID)
 			return int(id)
 		}
@@ -468,7 +467,11 @@ func isUniqueViolation(err error) bool {
 		return false
 	}
 	msg := err.Error()
-	return strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "constraint failed: UNIQUE")
+	// SQLite: "UNIQUE constraint failed: ..."
+	// PostgreSQL: "duplicate key value violates unique constraint ..."
+	return strings.Contains(msg, "UNIQUE constraint failed") ||
+		strings.Contains(msg, "constraint failed: UNIQUE") ||
+		strings.Contains(msg, "duplicate key value violates unique constraint")
 }
 
 // UniqueExpectedAmount 生成不重复的待支付金额（尾数随机）。

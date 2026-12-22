@@ -96,14 +96,12 @@ func TestListBoardOptions(t *testing.T) {
 	ts := time.Now().UnixMilli()
 
 	// 造两个板块，各挂 2 / 1 个商品
-	_, _ = d.Exec(`INSERT OR IGNORE INTO categories(id,name,parent_id,platform,updated_at) VALUES(19,'Tiktok',0,'other',?)`, ts)
-	_, _ = d.Exec(`INSERT OR IGNORE INTO categories(id,name,parent_id,platform,updated_at) VALUES(17,'微软',0,'microsoft',?)`, ts)
+	_, _ = d.Exec(`INSERT INTO categories(id,name,parent_id,platform,updated_at) VALUES(19,'Tiktok',0,'other',?) ON CONFLICT DO NOTHING`, ts)
+	_, _ = d.Exec(`INSERT INTO categories(id,name,parent_id,platform,updated_at) VALUES(17,'微软',0,'microsoft',?) ON CONFLICT DO NOTHING`, ts)
 	for i, gid := range []int{3001, 3002} {
-		_, _ = d.Exec(`INSERT OR IGNORE INTO products(goods_id, name, root_category_id, dir_ids, cost_price, final_price, platform, enabled, status, updated_at)
-			VALUES(?,?,19,'[19]',10,10,'other',1,1,?)`, gid, "tiktok-"+itoaTest(i), ts)
+		_, _ = d.Exec(`INSERT INTO products(goods_id, name, root_category_id, dir_ids, cost_price, final_price, platform, enabled, status, updated_at) VALUES(?,?,19,'[19]',10,10,'other',1,1,?) ON CONFLICT DO NOTHING`, gid, "tiktok-"+itoaTest(i), ts)
 	}
-	_, _ = d.Exec(`INSERT OR IGNORE INTO products(goods_id, name, root_category_id, dir_ids, cost_price, final_price, platform, enabled, status, updated_at)
-		VALUES(3003,'ms-1',17,'[17]',10,10,'microsoft',1,1,?)`, ts)
+	_, _ = d.Exec(`INSERT INTO products(goods_id, name, root_category_id, dir_ids, cost_price, final_price, platform, enabled, status, updated_at) VALUES(3003,'ms-1',17,'[17]',10,10,'microsoft',1,1,?) ON CONFLICT DO NOTHING`, ts)
 
 	opts := ListBoardOptions()
 	found := map[int]int{}

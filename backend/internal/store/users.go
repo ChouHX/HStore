@@ -458,12 +458,11 @@ func SettleConsumption(uid int, amount float64, orderNumber string) (float64, *i
 // CreateLevel 新增等级。
 func CreateLevel(name string, threshold, discount float64, sort int) *model.Level {
 	ts := now()
-	res, e := db.Must().Exec("INSERT INTO levels(name, threshold, discount, sort, created_at, updated_at) VALUES(?,?,?,?,?,?)",
+	id, _, e := insertReturningID(db.Must(), "id", "INSERT INTO levels(name, threshold, discount, sort, created_at, updated_at) VALUES(?,?,?,?,?,?)",
 		name, threshold, discount, sort, ts, ts)
 	if e != nil {
 		return nil
 	}
-	id, _ := res.LastInsertId()
 	for _, l := range ListLevels() {
 		if l.ID == int(id) {
 			return &l
@@ -630,10 +629,9 @@ func SaveAnnouncement(id int, typ, title, content string, enabled bool, sort int
 		_, _ = d.Exec("UPDATE announcements SET type=?, title=?, content=?, enabled=?, sort=?, updated_at=? WHERE id=?",
 			typ, title, content, en, sort, ts, id)
 	} else {
-		res, e := d.Exec("INSERT INTO announcements(type, title, content, enabled, sort, created_at, updated_at) VALUES(?,?,?,?,?,?,?)",
+		nid, _, e := insertReturningID(d, "id", "INSERT INTO announcements(type, title, content, enabled, sort, created_at, updated_at) VALUES(?,?,?,?,?,?,?)",
 			typ, title, content, en, sort, ts, ts)
 		if e == nil {
-			nid, _ := res.LastInsertId()
 			id = int(nid)
 		}
 	}

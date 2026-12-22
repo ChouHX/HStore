@@ -17,6 +17,7 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("FAKA_DB_PATH", filepath.Join(dir, "store-test.db"))
 	// 提前打开：db.Open 是 sync.Once 单例，这里定好路径，各测试共用同一个库。
+	db.ResetForTest()
 	if _, err := db.Open(); err != nil {
 		panic(err)
 	}

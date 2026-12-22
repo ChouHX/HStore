@@ -25,6 +25,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	_ = os.Setenv("FAKA_DB_PATH", filepath.Join(dir, "test.db"))
+	db.ResetForTest()
 	code := m.Run()
 	_ = db.Close()
 	_ = os.RemoveAll(dir)

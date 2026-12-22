@@ -173,15 +173,15 @@ func CreateRegisteredUser(email, password, nickname string) (*model.User, error)
 	if nickname == "" {
 		nickname = strings.SplitN(email, "@", 2)[0]
 	}
-	res, err := db.Must().Exec(`INSERT INTO users(username,nickname,password,phone,email,role,status,balance,total_spent,level_id,level_locked,created_at,updated_at)
+	// users 表主键是 uid（不是 id），PG 下要走 RETURNING uid
+	id, _, err := insertReturningID(db.Must(), "uid", `INSERT INTO users(username,nickname,password,phone,email,role,status,balance,total_spent,level_id,level_locked,created_at,updated_at)
 		VALUES(?,?,?,'',?,'user','active',0,0,NULL,0,?,?)`,
 		email, nickname, db.HashPassword(password), email, now(), now())
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		if strings.Contains(err.Error(), "UNIQUE") || strings.Contains(err.Error(), "duplicate key") {
 			return nil, errors.New("该邮箱已注册，请直接登录")
 		}
 		return nil, err
 	}
-	id, _ := res.LastInsertId()
 	return GetUser(int(id)), nil
 }

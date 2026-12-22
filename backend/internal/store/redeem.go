@@ -203,8 +203,8 @@ func CreateCodesBatch(in CreateCodesInput) (int64, []string) {
 			goods = *in.GoodsID
 		}
 		code := RandomRedeemCode()
-		res, e := d.Exec(`INSERT OR IGNORE INTO redeem_codes(batch_id, code, face_value, goods_id, goods_count, status, start_at, end_at, created_at)
-			VALUES(?, ?, ?, ?, ?, 'unused', ?, ?, ?)`,
+		res, e := d.Exec(`INSERT INTO redeem_codes(batch_id, code, face_value, goods_id, goods_count, status, start_at, end_at, created_at)
+			VALUES(?, ?, ?, ?, ?, 'unused', ?, ?, ?) ON CONFLICT DO NOTHING`,
 			batchID, code, faceValue, goods, goodsCount, in.StartAt, in.EndAt, ts)
 		if e != nil {
 			continue

@@ -442,14 +442,13 @@ func createAlipayOrderInternal(uid int, orderNo, checkoutHash, collectionCode st
 	}
 	expires := nowMs + ttlMs
 	cooldownUntil := expires + cooldownMs
-	res, err := tx.Exec(`INSERT INTO alipay_orders(uid,order_no,checkout_hash,collection_code,requested_cents,payable_cents,
+	id, _, err := insertReturningID(tx, "id", `INSERT INTO alipay_orders(uid,order_no,checkout_hash,collection_code,requested_cents,payable_cents,
 		payment_status,checkout_status,payment_basis,expires_at,ended_at,cooldown_until,created_at,updated_at)
 		VALUES(?,?,?,?,?,?,'UNPAID','OPEN','NONE',?,?,?,?,?)`,
 		uid, orderNo, checkoutHash, collectionCode, requestedCents, payable, expires, expires, cooldownUntil, nowMs, nowMs)
 	if err != nil {
 		return nil, err
 	}
-	id, _ := res.LastInsertId()
 	if _, err := tx.Exec(`INSERT INTO alipay_amount_slots(payable_cents,order_id,occupied_from,released_at,cooldown_until)
 		VALUES(?,?,?,NULL,?) ON CONFLICT(payable_cents) DO UPDATE SET order_id=excluded.order_id,
 		occupied_from=excluded.occupied_from, released_at=NULL, cooldown_until=excluded.cooldown_until`,
@@ -608,21 +607,21 @@ func getAlipayOrderTx(tx *sql.Tx, id int) (*model.AlipayOrder, error) {
 // InsertAlipayLedgerEntry 幂等写入一条账务流水，返回本地 ID 和是否新插入。
 func InsertAlipayLedgerEntry(e model.AlipayLedgerEntry) (int64, bool, error) {
 	d := db.Must()
-	res, err := d.Exec(`INSERT OR IGNORE INTO alipay_ledger_entries(external_event_id,account_log_id,
+	id, inserted, err := insertReturningID(d, "id", `INSERT INTO alipay_ledger_entries(external_event_id,account_log_id,
 		occurred_at,occurred_precision_ms,amount_cents,direction,alipay_order_no,merchant_order_no,
 		trans_memo,other_account,state,order_id,raw_json,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?)`,
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?)
+		ON CONFLICT DO NOTHING`,
 		e.ExternalEventID, e.AccountLogID, e.OccurredAt, e.OccurredPrecision, e.AmountCents,
 		e.Direction, e.AlipayOrderNo, e.MerchantOrderNo, e.TransMemo, e.OtherAccount,
 		e.State, e.RawJSON, now(), now())
 	if err != nil {
 		return 0, false, err
 	}
-	if n, _ := res.RowsAffected(); n == 1 {
-		id, _ := res.LastInsertId()
+	if inserted {
 		return id, true, nil
 	}
-	var id int64
+	// 冲突（已存在）：回查那条记录的 id
 	if err := d.QueryRow(`SELECT id FROM alipay_ledger_entries WHERE external_event_id=?`,
 		e.ExternalEventID).Scan(&id); err != nil {
 		return 0, false, err
@@ -747,12 +746,15 @@ func ReconcileAlipayLedgerEntry(entryID int64) (AlipayReconcileResult, error) {
 	if entry.Direction != "CREDIT" || entry.State == "ALLOCATED" {
 		return AlipayReconcileResult{Kind: "ignored"}, nil
 	}
+	// 流水发生的时间窗口上界。这里在 Go 里算好再传参：
+	// PG 无法推断 `? + ?` 的类型（unknown + unknown），会报 operator is not unique。
+	upperAt := entry.OccurredAt + entry.OccurredPrecision
 	rows, err := tx.Query(`SELECT `+alipayOrderCols+` FROM alipay_orders o
 		WHERE o.payment_status='UNPAID' AND o.payable_cents=?
-		  AND ? + ? > o.created_at
+		  AND ? > o.created_at
 		  AND ? < o.ended_at
 		ORDER BY o.created_at, o.id LIMIT 2`,
-		entry.AmountCents, entry.OccurredAt, entry.OccurredPrecision, entry.OccurredAt)
+		entry.AmountCents, upperAt, entry.OccurredAt)
 	if err != nil {
 		return AlipayReconcileResult{}, err
 	}

@@ -25,14 +25,13 @@ func CreateGuestUser() (*model.User, error) {
 		if _, err := rand.Read(pass); err != nil {
 			return nil, err
 		}
-		res, err := db.Must().Exec(`INSERT INTO users(username,nickname,password,phone,email,role,status,balance,total_spent,level_id,level_locked,created_at,updated_at)
+		id, _, err := insertReturningID(db.Must(), "uid", `INSERT INTO users(username,nickname,password,phone,email,role,status,balance,total_spent,level_id,level_locked,created_at,updated_at)
 			VALUES(?,?,?,'','','guest','active',0,0,NULL,0,?,?)`,
 			username, "游客", db.HashPassword(hex.EncodeToString(pass)), now(), now())
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		id, _ := res.LastInsertId()
 		return GetUser(int(id)), nil
 	}
 	if lastErr == nil {
@@ -65,7 +64,7 @@ func scanGuestPurchase(sc interface{ Scan(...any) error }) (model.GuestPurchase,
 
 // InsertGuestPurchase 写入游客购买记录。
 func InsertGuestPurchase(g model.GuestPurchase) (int, error) {
-	res, err := db.Must().Exec(`INSERT INTO guest_purchases(token,uid,guest_user,channel,payment_order_id,
+	id, _, err := insertReturningID(db.Must(), "id", `INSERT INTO guest_purchases(token,uid,guest_user,channel,payment_order_id,
 		goods_id,goods_name,goods_count,attach_json,amount_cny,status,upstream_order_no,outer_number,
 		last_error,contact,created_at,updated_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -75,7 +74,6 @@ func InsertGuestPurchase(g model.GuestPurchase) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	id, _ := res.LastInsertId()
 	return int(id), nil
 }
 

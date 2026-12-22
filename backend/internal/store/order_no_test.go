@@ -48,7 +48,7 @@ func TestCryptoOrderGetsSystemOrderNo(t *testing.T) {
 	}
 	d := db.Must()
 	nowMs := time.Now().UnixMilli()
-	_, _ = d.Exec("INSERT OR IGNORE INTO bybit_pool(id, sub_uid, chain, status, updated_at) VALUES(950,'uid-950','TRX','available',?)", nowMs)
+	_, _ = d.Exec("INSERT INTO bybit_pool(id, sub_uid, chain, status, updated_at) VALUES(950,'uid-950','TRX','available',?) ON CONFLICT DO NOTHING", nowMs)
 
 	id := InsertCryptoOrder(950, 950, "uid-950", "TNoTestAddr", "TRX",
 		7, "1.00", "1.0001", 7, 7, nowMs+1800000)
