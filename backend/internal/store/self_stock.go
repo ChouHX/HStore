@@ -184,27 +184,38 @@ func ImportSelfStockReader(goodsID int, r io.Reader, source, sourceID string) (i
 		}
 		defer func() { _ = tx.Rollback() }()
 
-		stmt, e := tx.Prepare(
-			"INSERT INTO self_stock(goods_id, content, status, source, source_id, created_at) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-		)
-		if e != nil {
-			return e
-		}
-		defer stmt.Close()
-
 		ts := now()
 		batchAdded, batchSkipped := 0, 0
-		for _, item := range batch {
-			res, err := stmt.Exec(goodsID, item.line, "available", source, sourceID+"-"+itoa(item.idx), ts)
+		// 批量 multi-row INSERT：每 200 行一条语句（6 列 × 200 = 1200 参数）。
+		// 以前是逐行 Exec —— 在远程 PG 上每行一次网络往返（约 75ms），
+		// 几千行就要几分钟，直接把请求拖到超时。
+		const insertBatch = 200
+		for start := 0; start < len(batch); start += insertBatch {
+			end := start + insertBatch
+			if end > len(batch) {
+				end = len(batch)
+			}
+			chunk := batch[start:end]
+
+			var sb strings.Builder
+			sb.WriteString("INSERT INTO self_stock(goods_id, content, status, source, source_id, created_at) VALUES ")
+			args := make([]any, 0, len(chunk)*6)
+			for i, item := range chunk {
+				if i > 0 {
+					sb.WriteByte(',')
+				}
+				sb.WriteString("(?,?,?,?,?,?)")
+				args = append(args, goodsID, item.line, "available", source, sourceID+"-"+itoa(item.idx), ts)
+			}
+			sb.WriteString(" ON CONFLICT DO NOTHING")
+
+			res, err := tx.Exec(sb.String(), args...)
 			if err != nil {
-				batchSkipped++
-				continue
+				return err
 			}
-			if n, _ := res.RowsAffected(); n > 0 {
-				batchAdded++
-			} else {
-				batchSkipped++
-			}
+			n, _ := res.RowsAffected()
+			batchAdded += int(n)
+			batchSkipped += len(chunk) - int(n)
 		}
 		if e := tx.Commit(); e != nil {
 			return e
