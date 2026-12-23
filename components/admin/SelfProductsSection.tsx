@@ -345,6 +345,8 @@ function StocksTab({
   const [selected, setSelected] = useState<number[]>([]);
   const [importOpen, setImportOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  // 导出确认弹窗：null=关闭，filter=按当前筛选导出，selected=导出选中
+  const [exportDialog, setExportDialog] = useState<"filter" | "selected" | null>(null);
 
   useEffect(() => {
     if (products.length > 0 && importGoodsId === 0) {
@@ -417,6 +419,61 @@ function StocksTab({
         void load();
         onRefreshProducts();
       } else Message.error(j.message ?? "删除失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function exportOnly() {
+    const sp = new URLSearchParams({ kind: "stocks" });
+    if (exportDialog === "selected") {
+      sp.set("ids", selected.join(","));
+    } else {
+      // 导出当前筛选的全部卡密（不是当前页）
+      if (goodsId > 0) sp.set("goodsId", String(goodsId));
+      if (status !== "all") sp.set("status", status);
+      if (keyword.trim()) sp.set("keyword", keyword.trim());
+    }
+    window.open(`/api/admin/self/export?${sp}`, "_blank");
+    setExportDialog(null);
+  }
+
+  async function exportAndDelete() {
+    const body =
+      exportDialog === "selected"
+        ? { ids: selected }
+        : {
+            goodsId,
+            status: status === "all" ? "" : status,
+            keyword: keyword.trim(),
+          };
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/self/stocks/export-delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        Message.error("导出失败");
+        return;
+      }
+      const text = await res.text();
+      const deleted = Number(res.headers.get("X-Deleted-Count") ?? "0");
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "self-stocks.txt";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      Message.success(`已导出并删除 ${deleted} 条卡密`);
+      setExportDialog(null);
+      setSelected([]);
+      void load();
+      onRefreshProducts();
     } finally {
       setSaving(false);
     }
@@ -555,14 +612,7 @@ function StocksTab({
         <Button
           size="small"
           title="导出为 txt，一行一个卡密原文"
-          onClick={() => {
-            // 导出当前筛选的全部卡密（不是当前页）
-            const sp = new URLSearchParams({ kind: "stocks" });
-            if (goodsId > 0) sp.set("goodsId", String(goodsId));
-            if (status !== "all") sp.set("status", status);
-            if (keyword.trim()) sp.set("keyword", keyword.trim());
-            window.open(`/api/admin/self/export?${sp}`, "_blank");
-          }}
+          onClick={() => setExportDialog("filter")}
         >
           导出卡密
         </Button>
@@ -570,12 +620,7 @@ function StocksTab({
           <Button
             size="small"
             title="导出为 txt，一行一个卡密原文"
-            onClick={() =>
-              window.open(
-                `/api/admin/self/export?kind=stocks&ids=${selected.join(",")}`,
-                "_blank",
-              )
-            }
+            onClick={() => setExportDialog("selected")}
           >
             导出选中（{selected.length}）
           </Button>
@@ -593,6 +638,26 @@ function StocksTab({
           </span>
         )}
       </Space>
+
+      <Modal
+        visible={exportDialog !== null}
+        title="导出卡密"
+        onCancel={() => setExportDialog(null)}
+        footer={
+          <Space>
+            <Button onClick={() => setExportDialog(null)}>取消</Button>
+            <Button onClick={exportOnly}>仅导出</Button>
+            <Button type="primary" status="danger" loading={saving} onClick={exportAndDelete}>
+              导出并删除
+            </Button>
+          </Space>
+        }
+      >
+        <div>导出后是否删除已导出的卡密？</div>
+        <div className="mt-1 text-[12px] text-[#86909c]">
+          选择「导出并删除」会删除本次导出的未售出卡密；已售出的不受影响。
+        </div>
+      </Modal>
 
       <Table
         rowKey="id"

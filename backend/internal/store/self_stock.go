@@ -159,6 +159,18 @@ func ImportSelfStockReader(goodsID int, r io.Reader, source, sourceID string) (i
 	const chunkSize = 2000
 	d := db.Must()
 	seen := make(map[string]struct{})
+	// 先把该商品库里已有的卡密内容载入去重集合：跨批次重复导入也跳过，
+	// 避免同一份内容导多次在 self_stock 里堆出多份（source_id 每次都不同，
+	// 唯一索引挡不住）。
+	if rows, err := d.Query("SELECT content FROM self_stock WHERE goods_id=?", goodsID); err == nil {
+		for rows.Next() {
+			var c string
+			if rows.Scan(&c) == nil {
+				seen[c] = struct{}{}
+			}
+		}
+		rows.Close()
+	}
 	chunk := make([]pendingRow, 0, 256)
 	added, skipped := 0, 0
 
@@ -250,7 +262,7 @@ func ImportSelfStockReader(goodsID int, r io.Reader, source, sourceID string) (i
 }
 
 // ImportSelfStock 批量导入卡密，一行一条。
-// 同一批次内重复内容会被跳过；不同批次的重复内容允许入库（补货场景）。
+// 重复内容会被跳过：同一批次内去重，跨批次也按 content 去重（已存在的直接跳过）。
 func ImportSelfStock(goodsID int, content []string, source, sourceID string) (int, int) {
 	if len(content) == 0 {
 		return 0, 0
@@ -539,6 +551,74 @@ func ExportSelfStockContents(goodsID int, status, keyword string, ids []int) str
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// ExportAndDeleteSelfStock 导出符合筛选条件的卡密原文，并删除其中未售出的（available）。
+// 已售出 / 锁定中的不删。返回导出文本和删除条数。
+//
+// 在同一个事务里「查 + 删」，避免导出后新卖出的卡密被误删。
+func ExportAndDeleteSelfStock(goodsID int, status, keyword string, ids []int) (string, int) {
+	cond, args := selfStockExportWhere(goodsID, status, keyword, ids)
+	d := db.Must()
+	tx, e := d.Begin()
+	if e != nil {
+		return "", 0
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	rows, e := tx.Query(`SELECT s.id, s.content, s.status FROM self_stock s WHERE `+cond+` ORDER BY s.id ASC`, args...)
+	if e != nil {
+		return "", 0
+	}
+	var b strings.Builder
+	var delIDs []int
+	for rows.Next() {
+		var id int
+		var content, st string
+		if rows.Scan(&id, &content, &st) != nil {
+			continue
+		}
+		content = strings.ReplaceAll(strings.ReplaceAll(content, "\r", " "), "\n", " ")
+		content = strings.TrimSpace(content)
+		if content == "" {
+			continue
+		}
+		b.WriteString(content)
+		b.WriteString("\n")
+		if st == "available" {
+			delIDs = append(delIDs, id)
+		}
+	}
+	rows.Close()
+
+	deleted := 0
+	const delBatch = 500
+	for i := 0; i < len(delIDs); i += delBatch {
+		end := i + delBatch
+		if end > len(delIDs) {
+			end = len(delIDs)
+		}
+		chunk := delIDs[i:end]
+		q := "DELETE FROM self_stock WHERE status='available' AND id IN (" + placeholders(len(chunk)) + ")"
+		a := make([]any, len(chunk))
+		for j, v := range chunk {
+			a[j] = v
+		}
+		res, err := tx.Exec(q, a...)
+		if err != nil {
+			return "", 0
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			deleted += int(n)
+		}
+	}
+	if tx.Commit() != nil {
+		return "", 0
+	}
+	if goodsID > 0 {
+		syncSelfProductStockCount(goodsID)
+	}
+	return b.String(), deleted
 }
 
 // boolTo01 把布尔转成 CSV 里的 0/1，方便 Excel 筛选。

@@ -110,6 +110,7 @@ func (a *API) routes() {
 	a.mux.HandleFunc("GET /api/admin/self/stocks", a.handleAdminSelfStocks)
 	a.mux.HandleFunc("POST /api/admin/self/stocks", a.handleAdminSelfStocksPost)
 	a.mux.HandleFunc("POST /api/admin/self/stocks/upload", a.handleAdminSelfStocksUpload)
+	a.mux.HandleFunc("POST /api/admin/self/stocks/export-delete", a.handleAdminSelfExportDelete)
 	a.mux.HandleFunc("GET /api/admin/settings", a.handleAdminSettings)
 	a.mux.HandleFunc("POST /api/admin/settings", a.handleAdminSettingsPost)
 	a.mux.HandleFunc("POST /api/admin/settings/cookie", a.handleAdminCookieRefresh)

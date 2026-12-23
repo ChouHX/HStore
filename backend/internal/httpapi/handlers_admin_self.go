@@ -164,6 +164,32 @@ func (a *API) handleAdminSelfExport(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte("\uFEFF" + body))
 }
 
+// handleAdminSelfExportDelete 导出卡密并删除其中未售出的（available）。
+// 返回纯文本（一行一个），删除条数放在 X-Deleted-Count 响应头。
+func (a *API) handleAdminSelfExportDelete(w http.ResponseWriter, r *http.Request) {
+	admin := requireAdmin(w, r)
+	if admin == nil {
+		return
+	}
+	var body struct {
+		GoodsID int    `json:"goodsId"`
+		Status  string `json:"status"`
+		Keyword string `json:"keyword"`
+		IDs     []int  `json:"ids"`
+	}
+	if e := readJSON(r, &body); e != nil {
+		fail(w, http.StatusBadRequest, "参数错误")
+		return
+	}
+	text, deleted := store.ExportAndDeleteSelfStock(body.GoodsID, body.Status, body.Keyword, body.IDs)
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="self-stocks.txt"`)
+	w.Header().Set("X-Deleted-Count", strconv.Itoa(deleted))
+	_, _ = w.Write([]byte(text))
+	store.WriteAudit(&admin.UID, "self_stock_export_delete", "product", itoa(body.GoodsID),
+		nil, map[string]any{"deleted": deleted}, "导出并删除自营卡密")
+}
+
 // handleAdminSelfStocks 分页查看自营卡密。
 // 不带 goodsId 时返回全部自营商品的卡密。
 func (a *API) handleAdminSelfStocks(w http.ResponseWriter, r *http.Request) {
