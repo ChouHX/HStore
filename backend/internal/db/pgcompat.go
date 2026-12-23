@@ -59,13 +59,29 @@ func (d *rebindDriver) Open(name string) (driver.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &rebindConn{base: c}, nil
+	return &rebindConn{base: c, noPrepare: pgNeedsNoPrepare(name)}, nil
 }
 
-type rebindConn struct{ base driver.Conn }
+type rebindConn struct {
+	base      driver.Conn
+	noPrepare bool // pooler 模式（transaction pooling）：不能用 server-side prepared statement
+}
+
+// pgNeedsNoPrepare 判断这个 DSN 是否连的是不支持 prepared statement 的 pooler。
+// Supabase 6543 是 pgbouncer transaction pooling，pgx 的 Prepare 会发
+// `Parse stmt_<hash>`，跨连接复用同名语句会撞 "already exists"（SQLSTATE 42P05）。
+func pgNeedsNoPrepare(dsn string) bool {
+	low := strings.ToLower(dsn)
+	return strings.Contains(low, "pooler.supabase.com") ||
+		strings.Contains(dsn, ":6543") ||
+		strings.Contains(low, "default_query_exec_mode=simple_protocol")
+}
 
 func (c *rebindConn) Prepare(query string) (driver.Stmt, error) {
 	q := rebindPlaceholders(query)
+	if c.noPrepare {
+		return &simpleStmt{conn: c, query: q}, nil
+	}
 	st, err := c.base.Prepare(q)
 	if err != nil {
 		return nil, err
@@ -75,6 +91,9 @@ func (c *rebindConn) Prepare(query string) (driver.Stmt, error) {
 
 func (c *rebindConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
 	q := rebindPlaceholders(query)
+	if c.noPrepare {
+		return &simpleStmt{conn: c, query: q}, nil
+	}
 	if pc, ok := c.base.(driver.ConnPrepareContext); ok {
 		st, err := pc.PrepareContext(ctx, q)
 		if err != nil {
@@ -136,6 +155,32 @@ func (c *rebindConn) IsValid() bool {
 		return v.IsValid()
 	}
 	return true
+}
+
+// simpleStmt 是 pooler 模式下的「伪 prepared statement」：
+// 不向服务端发 Parse，只记住 SQL，执行时直接走连接的 ExecContext/QueryContext。
+type simpleStmt struct {
+	conn  *rebindConn
+	query string
+}
+
+func (s *simpleStmt) Close() error  { return nil }
+func (s *simpleStmt) NumInput() int { return -1 }
+
+func (s *simpleStmt) Exec(args []driver.Value) (driver.Result, error) {
+	return s.conn.ExecContext(context.Background(), s.query, namedValues(args))
+}
+
+func (s *simpleStmt) Query(args []driver.Value) (driver.Rows, error) {
+	return s.conn.QueryContext(context.Background(), s.query, namedValues(args))
+}
+
+func (s *simpleStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
+	return s.conn.ExecContext(ctx, s.query, args)
+}
+
+func (s *simpleStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
+	return s.conn.QueryContext(ctx, s.query, args)
 }
 
 // rebindStmt 包一层 Prepare 出来的语句（用于回退路径）。
