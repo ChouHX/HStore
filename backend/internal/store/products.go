@@ -320,16 +320,20 @@ func scanProduct(sc interface{ Scan(...any) error }) (model.Product, error) {
 		v := manual.Float64
 		p.ManualPrice = &v
 	}
-	if p.Fulfillment == "self" {
-		// 自营商品的库存永远是本地可用条数，不信任上游同步值
-		p.StockCount = SelfStockCount(p.GoodsID)
-	}
+	// 注意：这里绝不能再调用 SelfStockCount 等查库函数。
+	// scanProduct 常在 rows.Next() 游标循环中被调用，外层连接尚未归还；
+	// 若此时再向连接池借第二个连接，高并发下会把池占满形成永久自死锁。
+	// 自营实时库存已由 productCols 中的 stockCountSelect 在同一条 SQL 里算好。
 	return p, nil
 }
 
+// stockCountSelect 在 SQL 投影内直接算出商品实时库存（自营商品取 self_stock 可用条数）。
+// 放在同一条查询里执行，游标扫描期间不需要再向连接池借第二个连接。
+const stockCountSelect = `CASE WHEN products.fulfillment = 'self' THEN COALESCE((SELECT COUNT(*) FROM self_stock s WHERE s.goods_id = products.goods_id AND s.status = 'available'), 0) ELSE products.stock_count END`
+
 const productCols = `goods_id, name, face_value, sales_price, goods_type, warranty_days, status,
 multiple, is_repeat, is_ref_order, is_ref_money, sku_type, img_url, dir_ids, platform,
-updated_at, stock_count, custom_name, custom_desc, custom_img, root_category_id,
+updated_at, ` + stockCountSelect + `, custom_name, custom_desc, custom_img, root_category_id,
 cost_price, final_price, enabled, manual_price, price_locked, fulfillment, fallback_goods_id`
 
 // GetProduct 按 goods_id 取商品。
@@ -411,9 +415,10 @@ func ListProductsAdmin(f ProductFilter) []model.AdminProduct {
 	}
 	q := "SELECT " + productCols + " FROM products " + where +
 		" ORDER BY root_category_id ASC, final_price ASC LIMIT ? OFFSET ?"
-	// 注意：连接池只有 1 个连接，必须先取完分类名再开结果集，
-	// 否则 rows 未关闭时再次查询会永久阻塞。
+	// 所有需要查库的映射都在打开游标前取好：游标未关闭期间不得再查库，
+	// 否则连接池连接数被占满时会出现「rows 持连接等子查询、子查询等 rows 还连接」的自死锁。
 	cats := categoryNames()
+	parents := categoryParentMap()
 	rows, e := d.Query(q, append(args, limit, f.Offset)...)
 	if e != nil {
 		return []model.AdminProduct{}
@@ -430,7 +435,7 @@ func ListProductsAdmin(f ProductFilter) []model.AdminProduct {
 		if p.RootCategoryID != nil {
 			rootID = *p.RootCategoryID
 		} else if len(p.DirIDs) > 0 {
-			if r, ok := DirRootID(p.DirIDs[0]); ok {
+			if r, ok := dirRootFromParents(parents, p.DirIDs[0]); ok {
 				rootID = r
 			}
 		}
@@ -445,6 +450,35 @@ func ListProductsAdmin(f ProductFilter) []model.AdminProduct {
 		out = append(out, ap)
 	}
 	return out
+}
+
+func categoryParentMap() map[int]int {
+	out := map[int]int{}
+	rows, e := db.Must().Query("SELECT id, parent_id FROM categories")
+	if e != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int
+		var parent sql.NullInt64
+		if rows.Scan(&id, &parent) == nil && parent.Valid {
+			out[id] = int(parent.Int64)
+		}
+	}
+	return out
+}
+
+func dirRootFromParents(parents map[int]int, dirID int) (int, bool) {
+	cur := dirID
+	for i := 0; i < 20; i++ {
+		p, ok := parents[cur]
+		if !ok || p == cur {
+			return cur, true
+		}
+		cur = p
+	}
+	return cur, false
 }
 
 func categoryNames() map[int]string {
